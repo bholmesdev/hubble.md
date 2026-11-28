@@ -1,16 +1,10 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Button, useResizeSeparator } from "@hubble.md/ui";
+import { store } from "@simplestack/store";
 import { useStoreValue } from "@simplestack/store/react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import {
-	type ReactNode,
-	useEffect,
-	useLayoutEffect,
-	useReducer,
-	useRef,
-	useState,
-} from "react";
+import { type ReactNode, useState } from "react";
 import { desktopApi } from "../desktopApi";
 import { cn } from "../lib/utils";
 import {
@@ -208,15 +202,119 @@ const DARK_THEME = {
 	brightWhite: "#e5e5e5",
 };
 
+function createTerminalSessions() {
+	const state = store({
+		...EMPTY_TERMINAL_STATE,
+		startError: null as string | null,
+	});
+	const dispatch = (action: TerminalAction) => {
+		state.set((current) => ({
+			...current,
+			...terminalStateReducer(current, action),
+		}));
+	};
+	const remove = (sessionId: string) => {
+		if (!state.get().sessions.some(({ id }) => id === sessionId)) return;
+		dispatch({ type: "remove", sessionId });
+		if (state.get().sessions.length === 0) setTerminalOpen(false);
+	};
+	let generation = 0;
+	async function start(title: string, options: StartSessionOptions = {}) {
+		const request = generation;
+		try {
+			const session = await startTerminalSession(title, options);
+			if (!session) return false;
+			if (request !== generation) {
+				void desktopApi.terminalStop(session.id);
+				return false;
+			}
+			state.set((current) => ({
+				...terminalStateReducer(current, { type: "add", session }),
+				startError: null,
+			}));
+			return true;
+		} catch (error) {
+			if (request !== generation) return false;
+			console.error("Failed to start terminal session:", error);
+			state.set((current) => ({
+				...current,
+				startError:
+					"Terminal unavailable. The bundled shell module failed to load.",
+			}));
+			return false;
+		}
+	}
+	const attach = (node: HTMLDivElement | null) => {
+		if (!node) return;
+		let attached = true;
+		let starting = false;
+		let scheduled = false;
+		let workspacePath = workspacePathStore.get();
+		const sync = () => {
+			if (scheduled) return;
+			scheduled = true;
+			queueMicrotask(() => {
+				scheduled = false;
+				if (
+					!attached ||
+					starting ||
+					!terminalOpenStore.get() ||
+					!workspacePath ||
+					!launchFileSettledStore.get()
+				)
+					return;
+				const command = pendingTerminalCommandStore.get();
+				if (!command && state.get().sessions.length > 0) return;
+				starting = true;
+				void (
+					command
+						? start(command.split(/\s+/, 1)[0] || "chat", {
+								initialCommand: command,
+							})
+						: start("bash")
+				).then((added) => {
+					if (!attached) return;
+					const queued = pendingTerminalCommandStore.get();
+					if (command && queued === command) clearPendingTerminalCommand();
+					starting = false;
+					if (queued !== command && (added || queued)) sync();
+				});
+			});
+		};
+		const stop = [
+			workspacePathStore.subscribe((path) => {
+				if (path !== workspacePath) {
+					workspacePath = path;
+					const { sessions } = state.get();
+					dispatch({ type: "reset" });
+					for (const { id } of sessions) void desktopApi.terminalStop(id);
+				}
+				sync();
+			}),
+			terminalOpenStore.subscribe(sync),
+			launchFileSettledStore.subscribe(sync),
+			pendingTerminalCommandStore.subscribe(sync),
+		];
+		return () => {
+			attached = false;
+			generation += 1;
+			for (const unsubscribe of stop) unsubscribe();
+			for (const { id } of state.get().sessions)
+				void desktopApi.terminalStop(id);
+			dispatch({ type: "reset" });
+		};
+	};
+	return { state, attach, start, dispatch, remove };
+}
+
 export function TerminalPanel() {
 	const isOpen = useStoreValue(terminalOpenStore);
-	const workspacePath = useStoreValue(workspacePathStore);
-	const pendingTerminalCommand = useStoreValue(pendingTerminalCommandStore);
-	const launchFileSettled = useStoreValue(launchFileSettledStore);
-	const [{ sessions, activeSessionId }, dispatch] = useReducer(
-		terminalStateReducer,
-		EMPTY_TERMINAL_STATE,
+	const [controller] = useState(createTerminalSessions);
+	const { dispatch } = controller;
+	const { sessions, activeSessionId, startError } = useStoreValue(
+		controller.state,
 	);
+	const launchFileSettled = useStoreValue(launchFileSettledStore);
 	const position = useStoreValue(terminalPositionStore);
 	const isRight = position === "right";
 	const [height, setHeight] = useState(256);
@@ -225,11 +323,6 @@ export function TerminalPanel() {
 		null,
 	);
 	const [renameDraft, setRenameDraft] = useState("");
-	const [startError, setStartError] = useState<string | null>(null);
-	const isInitializingRef = useRef(false);
-	const suppressAutoCloseRef = useRef(false);
-	const previousSessionCountRef = useRef(0);
-	const previousWorkspacePathRef = useRef<string | null | undefined>(undefined);
 
 	const { isResizing, separatorProps } = useResizeSeparator({
 		axis: isRight ? "col" : "row",
@@ -250,102 +343,9 @@ export function TerminalPanel() {
 				: window.innerHeight - event.clientY,
 	});
 
-	useEffect(() => {
-		if (sessions.length === 0 && previousSessionCountRef.current > 0) {
-			if (suppressAutoCloseRef.current) {
-				// Workspace switches clear the old sessions, but the panel should
-				// stay open so the new workspace can boot a fresh shell.
-				suppressAutoCloseRef.current = false;
-			} else {
-				isInitializingRef.current = false;
-				queueMicrotask(() => setTerminalOpen(false));
-			}
-		}
-		previousSessionCountRef.current = sessions.length;
-	}, [sessions.length]);
-
-	useEffect(() => {
-		const previousWorkspacePath = previousWorkspacePathRef.current;
-		previousWorkspacePathRef.current = workspacePath;
-
-		if (
-			previousWorkspacePath === undefined ||
-			previousWorkspacePath === workspacePath
-		) {
-			return;
-		}
-
-		if (sessions.length === 0) {
-			return;
-		}
-
-		suppressAutoCloseRef.current = true;
-		isInitializingRef.current = false;
-
-		const sessionIds = sessions.map((session) => session.id);
-		dispatch({ type: "reset" });
-
-		void Promise.all(
-			sessionIds.map((sessionId) => desktopApi.terminalStop(sessionId)),
-		);
-	}, [sessions, workspacePath]);
-
-	const startSession = (title: string, options: StartSessionOptions = {}) =>
-		startTerminalSession(title, options).then(
-			(session) => {
-				if (!session) return;
-				setStartError(null);
-				dispatch({ type: "add", session });
-			},
-			(error) => {
-				console.error("Failed to start terminal session:", error);
-				setStartError(
-					"Terminal unavailable. The bundled shell module failed to load.",
-				);
-			},
-		);
-
-	// Start sessions while the panel is open: a pending chat command gets its
-	// own tab; otherwise an empty panel boots a plain shell. sessions.length
-	// retries a chat launch that arrived while another session was starting.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: startSession is render-local
-	useEffect(() => {
-		if (!isOpen || !workspacePath || isInitializingRef.current) return;
-		// A cold launch from Finder restores the last workspace before the
-		// opened file loads; booting now would bind the shell to the old note.
-		if (!launchFileSettled) return;
-		if (!pendingTerminalCommand && sessions.length > 0) return;
-
-		isInitializingRef.current = true;
-		const sessionPromise = pendingTerminalCommand
-			? startSession(pendingTerminalCommand.split(/\s+/, 1)[0] || "chat", {
-					initialCommand: pendingTerminalCommand,
-				})
-			: startSession("bash");
-		void sessionPromise.then(
-			() => {
-				if (pendingTerminalCommand) clearPendingTerminalCommand();
-				isInitializingRef.current = false;
-			},
-			() => {
-				isInitializingRef.current = false;
-			},
-		);
-	}, [
-		isOpen,
-		pendingTerminalCommand,
-		workspacePath,
-		sessions.length,
-		launchFileSettled,
-	]);
-
 	const handleCloseSession = async (sessionId: string) => {
 		await desktopApi.terminalStop(sessionId);
-		dispatch({ type: "remove", sessionId });
-	};
-
-	const handleSessionExit = (sessionId: string) => {
-		dispatch({ type: "remove", sessionId });
+		controller.remove(sessionId);
 	};
 
 	const beginRename = (session: Session) => {
@@ -364,6 +364,7 @@ export function TerminalPanel() {
 
 	return (
 		<div
+			ref={controller.attach}
 			style={
 				isRight
 					? { width: isOpen ? width : undefined }
@@ -463,7 +464,7 @@ export function TerminalPanel() {
 						variant="ghost"
 						size="icon-sm"
 						className="ml-1"
-						onClick={() => void startSession("bash")}
+						onClick={() => void controller.start("bash")}
 						disabled={!launchFileSettled}
 						aria-label="New Terminal"
 						title="New Terminal"
@@ -497,7 +498,7 @@ export function TerminalPanel() {
 						)}
 					>
 						<TerminalInstance
-							onExit={handleSessionExit}
+							onExit={controller.remove}
 							sessionId={session.id}
 							isActive={activeSessionId === session.id}
 						/>
@@ -588,19 +589,8 @@ function TerminalInstance({
 	sessionId: string;
 	isActive: boolean;
 }) {
-	const containerRef = useRef<HTMLDivElement>(null);
-	const termRef = useRef<Terminal | null>(null);
-	const fitAddonRef = useRef<FitAddon | null>(null);
-	// Sync before paint so xterm never sees a stale callback after a render;
-	// keeping it in a ref avoids remounting the terminal when the callback changes.
-	const onExitRef = useRef(onExit);
-	useLayoutEffect(() => {
-		onExitRef.current = onExit;
-	}, [onExit]);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: intentional
-	useEffect(() => {
-		if (!containerRef.current) return;
+	const attachTerminal = (container: HTMLDivElement | null) => {
+		if (!container) return;
 
 		const term = new Terminal({
 			fontSize: 13,
@@ -643,10 +633,7 @@ function TerminalInstance({
 
 		const fitAddon = new FitAddon();
 		term.loadAddon(fitAddon);
-		term.open(containerRef.current);
-
-		termRef.current = term;
-		fitAddonRef.current = fitAddon;
+		term.open(container);
 
 		term.onData((data) => {
 			void desktopApi.terminalWrite(sessionId, data);
@@ -660,59 +647,55 @@ function TerminalInstance({
 			term.write(data);
 		});
 		const unsubscribeExit = desktopApi.onTerminalExit(sessionId, () => {
-			onExitRef.current(sessionId);
+			onExit(sessionId);
 		});
 
 		let fitTimeout: ReturnType<typeof setTimeout>;
-		const resizeObserver = new ResizeObserver(() => {
-			if (isActive && containerRef.current?.offsetParent !== null) {
-				clearTimeout(fitTimeout);
-				fitTimeout = setTimeout(() => {
-					try {
-						fitAddon.fit();
-					} catch {
-						// Fit might throw if container is hidden/0px
-					}
-				}, 50);
+		const visible = () =>
+			container.hasAttribute("data-terminal-active") &&
+			container.offsetParent !== null;
+		const fitTerminal = () => {
+			if (!visible()) return;
+			try {
+				fitAddon.fit();
+			} catch {
+				// The terminal can be hidden during layout or teardown.
 			}
+		};
+		const focus = () => {
+			if (!visible()) return;
+			fitTerminal();
+			term.focus();
+		};
+		const resizeObserver = new ResizeObserver(() => {
+			if (!visible()) return;
+			clearTimeout(fitTimeout);
+			fitTimeout = setTimeout(fitTerminal, 50);
 		});
-
-		resizeObserver.observe(containerRef.current);
-
-		// Initial fit
-		// ResizeObserver will handle the initial fit
+		const activityObserver = new MutationObserver(focus);
+		activityObserver.observe(container, {
+			attributes: true,
+			attributeFilter: ["data-terminal-active"],
+		});
+		resizeObserver.observe(container);
+		focus();
 
 		return () => {
 			clearTimeout(fitTimeout);
 			unsubscribeData();
 			unsubscribeExit();
 			resizeObserver.disconnect();
+			activityObserver.disconnect();
 			unsubscribeTheme();
 			term.dispose();
 		};
-	}, [sessionId]); // Important: only sessionId — anything else here remounts xterm
+	};
 
-	useEffect(() => {
-		if (
-			isActive &&
-			fitAddonRef.current &&
-			containerRef.current?.offsetParent !== null
-		) {
-			const fitAddon = fitAddonRef.current;
-			const term = termRef.current;
-			try {
-				fitAddon.fit();
-			} catch {
-				// Layout may disappear while the debounced fit is running.
-			}
-			if (!term) return;
-			try {
-				term.focus();
-			} catch {
-				// The terminal may be disposed during panel teardown.
-			}
-		}
-	}, [isActive]);
-
-	return <div ref={containerRef} className="w-full h-full" />;
+	return (
+		<div
+			ref={attachTerminal}
+			data-terminal-active={isActive ? "" : undefined}
+			className="w-full h-full"
+		/>
+	);
 }
