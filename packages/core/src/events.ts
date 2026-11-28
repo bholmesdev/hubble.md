@@ -11,12 +11,24 @@ type Target =
 type BrowserEvent<Name extends string> = Name extends keyof WindowEventMap
 	? WindowEventMap[Name]
 	: Event;
+type ListenOptions = Pick<AddEventListenerOptions, "capture" | "passive">;
+
+export function listen<Name extends string>(
+	target: EventTarget,
+	name: Name,
+	handle: (event: BrowserEvent<Name>) => void,
+	{ capture = false, passive }: ListenOptions = {},
+) {
+	const listener = (event: Event) => handle(event as BrowserEvent<Name>);
+	target.addEventListener(name, listener, { capture, passive });
+	return () => target.removeEventListener(name, listener, capture);
+}
 
 export function useEventListener<Name extends string>(
 	target: Target | null | undefined,
 	name: Name,
 	handle: (event: BrowserEvent<Name>) => void,
-	{ capture = false, passive }: { capture?: boolean; passive?: boolean } = {},
+	{ capture = false, passive }: ListenOptions = {},
 ) {
 	const onEvent = useEffectEvent(handle);
 	useEffect(() => {
@@ -30,9 +42,10 @@ export function useEventListener<Name extends string>(
 						? target.current
 						: target;
 		if (!source) return;
-		const listener = (event: Event) => onEvent(event as BrowserEvent<Name>);
-		source.addEventListener(name, listener, { capture, passive });
-		return () => source.removeEventListener(name, listener, capture);
+		return listen(source, name, (event) => onEvent(event), {
+			capture,
+			passive,
+		});
 	}, [target, name, capture, passive]);
 }
 

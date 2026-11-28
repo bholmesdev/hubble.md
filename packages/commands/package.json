@@ -20,6 +20,7 @@
 		"typecheck": "tsc -p tsconfig.json --noEmit"
 	},
 	"dependencies": {
+		"@hubble.md/core": "workspace:*",
 		"keymatch": "^1.0.5"
 	},
 	"peerDependencies": {

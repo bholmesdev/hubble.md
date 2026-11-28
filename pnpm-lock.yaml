@@ -329,6 +329,9 @@ importers:
 
   packages/commands:
     dependencies:
+      '@hubble.md/core':
+        specifier: workspace:*
+        version: link:../core
       keymatch:
         specifier: ^1.0.5
         version: 1.0.5

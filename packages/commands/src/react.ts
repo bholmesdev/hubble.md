@@ -1,3 +1,4 @@
+import { listen } from "@hubble.md/core/events";
 import { keymatch } from "keymatch";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import {
@@ -22,6 +23,13 @@ type KeyCommand = (
 const scopeOrder = ["dialog", "editor", "app"] as const;
 type Scope = (typeof scopeOrder)[number];
 type Registration = (event: KeyboardEvent) => boolean;
+type Phase = {
+	registrations: Map<Registration, Scope>;
+	stopListening?: () => void;
+};
+
+const capturePhase: Phase = { registrations: new Map() };
+const bubblePhase: Phase = { registrations: new Map() };
 
 export function useCommandBindings() {
 	return useSyncExternalStore(
@@ -80,27 +88,21 @@ function matches(event: KeyboardEvent, command: KeyCommand) {
 }
 
 function subscribe(scope: Scope, capture: boolean, run: Registration) {
-	const registrations = capture ? captureCommands : bubbleCommands;
-	const size = registrations.size;
-	const listener = capture ? dispatchCapture : dispatchBubble;
+	const phase = capture ? capturePhase : bubblePhase;
+	const { registrations } = phase;
 	registrations.set(run, scope);
-	if (size === 0) window.addEventListener("keydown", listener, capture);
+	phase.stopListening ??= listen(
+		window,
+		"keydown",
+		(event) => dispatchCommands(event, registrations),
+		{ capture },
+	);
 	return () => {
 		registrations.delete(run);
-		if (registrations.size === 0)
-			window.removeEventListener("keydown", listener, capture);
+		if (registrations.size !== 0) return;
+		phase.stopListening?.();
+		phase.stopListening = undefined;
 	};
-}
-
-const captureCommands = new Map<Registration, Scope>();
-const bubbleCommands = new Map<Registration, Scope>();
-
-function dispatchCapture(event: KeyboardEvent) {
-	dispatchCommands(event, captureCommands);
-}
-
-function dispatchBubble(event: KeyboardEvent) {
-	dispatchCommands(event, bubbleCommands);
 }
 
 function dispatchCommands(
