@@ -118,7 +118,8 @@ test("owns Chat model popups and dismisses overlays with Escape", async () => {
 			main.style.width = "600px";
 		});
 		await expect(chat(page)).not.toBeVisible();
-		await page.getByRole("button", { name: "Open Chat", exact: true }).click();
+		await page.keyboard.press("ControlOrMeta+Alt+b");
+		await expect(chat(page)).toBeVisible();
 		const model = page.getByRole("combobox", { name: "Chat model" });
 		await model.click();
 		await page

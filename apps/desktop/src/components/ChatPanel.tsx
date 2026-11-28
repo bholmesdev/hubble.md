@@ -1,3 +1,4 @@
+import { useWindowCommands } from "@hubble.md/commands/react";
 import { Button, useCommandShortcutLabel } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
 import { useEffect, useRef, useState } from "react";
@@ -19,7 +20,7 @@ import {
 import { getChatConnectionState } from "../store/chatConnectionState";
 import { chatSession, sendChat, stopChat } from "../store/chatSession";
 import { sidebarsStore, viewerStore, workspacePathStore } from "../store/state";
-import { EMPTY_CHAT, updateTabChat } from "../store/tabChat";
+import { EMPTY_CHAT, toggleChatPanel, updateTabChat } from "../store/tabChat";
 import { tabsStore } from "../store/tabStore";
 import { ChatComposer } from "./ChatComposer";
 import { ChatConnectionControls } from "./ChatConnectionControls";
@@ -50,6 +51,10 @@ export function ChatPanel({
 	const transcript = useRef<HTMLDivElement>(null);
 	const [scrolled, setScrolled] = useState(false);
 	const closeTitle = useCommandShortcutLabel("Close Chat", "app.toggle-chat");
+	useWindowCommands([{ command: "app.toggle-chat", run: toggleChatPanel }], {
+		scope: "app",
+		enabled: Boolean(tabId && tab?.path),
+	});
 	useEffect(() => {
 		if (open && chat.messages.length)
 			transcript.current?.scrollTo({ top: transcript.current.scrollHeight });
