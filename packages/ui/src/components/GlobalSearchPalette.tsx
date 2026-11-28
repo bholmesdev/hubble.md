@@ -2,7 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useEventListener } from "@hubble.md/core/events";
 import { Command } from "cmdk";
 import { keymatch } from "keymatch";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import MingcuteCornerDownLeftLine from "~icons/mingcute/corner-down-left-line";
 import MingcuteFileLine from "~icons/mingcute/file-line";
 import MingcuteSearch2Line from "~icons/mingcute/search-2-line";
@@ -103,56 +103,35 @@ function getNameResults(files: PaletteFile[], query: string) {
 		.map((entry) => entry.file);
 }
 
-/**
- * Content search is debounced and runs behind the name results, which match
- * synchronously. A resolve for a query the user has already moved past is
- * dropped rather than rendered, so results never flicker backwards.
- */
-function useContentResults(
-	query: string,
-	open: boolean,
-	searchContents: GlobalSearchPaletteProps["searchContents"],
-) {
-	const [response, setResponse] = useState<{
-		result: PaletteContentResult | null;
-	} | null>(null);
-	const enabled = open && query.trim().length >= MIN_CONTENT_QUERY_LENGTH;
-	const [previousQuery, setPreviousQuery] = useState(query);
-	const [previousOpen, setPreviousOpen] = useState(open);
-	if (previousQuery !== query || previousOpen !== open) {
-		setPreviousQuery(query);
-		setPreviousOpen(open);
-		setResponse(null);
-	}
-	const runSearch = useEffectEvent((searchQuery: string) =>
-		searchContents(searchQuery),
-	);
-
-	useEffect(() => {
-		if (!enabled) return;
-
-		let cancelled = false;
-		const timer = setTimeout(() => {
-			runSearch(query)
-				.then((next) => {
-					if (cancelled) return;
-					setResponse({ result: next });
-				})
-				.catch(() => {
-					if (cancelled) return;
-					setResponse({ result: null });
-				});
-		}, SEARCH_DEBOUNCE_MS);
-
-		return () => {
-			cancelled = true;
-			clearTimeout(timer);
-		};
-	}, [enabled, query]);
-
+/** Track the active content search for the lifetime of the search popup. */
+function createContentSearch() {
+	let timer: number | null = null;
+	let version = 0;
+	const cancel = () => {
+		if (timer !== null) window.clearTimeout(timer);
+		timer = null;
+		version++;
+	};
 	return {
-		result: enabled ? (response?.result ?? null) : null,
-		searching: enabled && response === null,
+		cancel,
+		attachPopup: (popup: HTMLDivElement | null) => (popup ? cancel : undefined),
+		schedule: (
+			query: string,
+			run: GlobalSearchPaletteProps["searchContents"],
+			publish: (result: PaletteContentResult | null) => void,
+		) => {
+			const request = version;
+			timer = window.setTimeout(async () => {
+				timer = null;
+				let result: PaletteContentResult | null = null;
+				try {
+					result = await run(query);
+				} catch {
+					// The filename results can still be used if content search fails.
+				}
+				if (version === request) publish(result);
+			}, SEARCH_DEBOUNCE_MS);
+		},
 	};
 }
 
@@ -183,11 +162,35 @@ function GlobalSearchPalette({
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const fileQuery = commandMode ? "" : query;
 	const nameResults = commandMode ? [] : getNameResults(files, fileQuery);
-	const { result, searching } = useContentResults(
-		fileQuery,
-		open && !commandMode,
-		searchContents,
-	);
+	const [contentSearch] = useState(createContentSearch);
+	const latestSearch = useRef(searchContents);
+	const [response, setResponse] = useState<{
+		query: string;
+		result: PaletteContentResult | null;
+	} | null>(null);
+	const enabled =
+		open && !commandMode && query.trim().length >= MIN_CONTENT_QUERY_LENGTH;
+	const currentResponse =
+		enabled && response?.query === query ? response : null;
+	const result = currentResponse?.result;
+	const searching = enabled && currentResponse === null;
+
+	const attachInput = (input: HTMLInputElement | null) => {
+		inputRef.current = input;
+		latestSearch.current = searchContents;
+	};
+
+	const scheduleSearch = (next: string) => {
+		contentSearch.cancel();
+		setResponse(null);
+		if (!open || commandMode || next.trim().length < MIN_CONTENT_QUERY_LENGTH)
+			return;
+		contentSearch.schedule(
+			next,
+			(nextQuery) => latestSearch.current(nextQuery),
+			(result) => setResponse({ query: next, result }),
+		);
+	};
 
 	const rankedCommands = commandMode
 		? rankCommands(query, commands, recentCommandIds)
@@ -207,11 +210,14 @@ function GlobalSearchPalette({
 
 	const changeQuery = (next: string) => {
 		if (!commandMode && isCommandQuery(next)) {
+			contentSearch.cancel();
 			setCommandMode(true);
 			setQuery(stripCommandPrefix(next));
 			return;
 		}
+		if (next === query) return;
 		setQuery(next);
+		scheduleSearch(next);
 	};
 
 	const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -239,10 +245,12 @@ function GlobalSearchPalette({
 		if (!open) {
 			setQuery("");
 			setCommandMode(false);
+			setResponse(null);
 		}
 	}
 
 	useEventListener("window", OPEN_COMMAND_PALETTE_EVENT, () => {
+		contentSearch.cancel();
 		setQuery("");
 		setCommandMode(true);
 		onOpenChange(true);
@@ -293,6 +301,7 @@ function GlobalSearchPalette({
 				    a second Cmd+K would leave the caret in the editor. A manual focus()
 				    call races base-ui's own focus management; this does not. */}
 				<Dialog.Popup
+					ref={open && !commandMode ? contentSearch.attachPopup : undefined}
 					initialFocus={inputRef}
 					className="fixed top-[12vh] left-1/2 z-50 flex max-h-[60vh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 scale-100 flex-col overflow-hidden rounded-[var(--radius-popover)] bg-popover text-popover-foreground opacity-100 shadow-overlay ring-1 ring-black/10 outline-hidden transition-[translate,scale,opacity] duration-200 ease-snappy data-[closed]:pointer-events-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0 dark:ring-white/15"
 				>
@@ -319,7 +328,7 @@ function GlobalSearchPalette({
 								<MingcuteSearch2Line className="size-4 shrink-0 text-muted-foreground" />
 							)}
 							<Command.Input
-								ref={inputRef}
+								ref={attachInput}
 								value={query}
 								onValueChange={changeQuery}
 								onKeyDown={handleKeyDown}
