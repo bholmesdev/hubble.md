@@ -6,7 +6,6 @@ import { Command } from "cmdk";
 import {
 	type ComponentType,
 	type RefObject,
-	useCallback,
 	useEffect,
 	useRef,
 	useState,
@@ -188,23 +187,20 @@ export function SlashCommandMenu({
 		setToken(nextToken);
 	};
 
-	const subscribeToEditor = useCallback(
-		(update: () => void) => {
-			if (!editor) return () => {};
-			update();
-			editor.on("transaction", update);
-			editor.on("selectionUpdate", update);
-			editor.on("focus", update);
-			editor.on("blur", update);
-			return () => {
-				editor.off("transaction", update);
-				editor.off("selectionUpdate", update);
-				editor.off("focus", update);
-				editor.off("blur", update);
-			};
-		},
-		[editor],
-	);
+	const subscribeToEditor = (update: () => void) => {
+		if (!editor) return () => {};
+		update();
+		editor.on("transaction", update);
+		editor.on("selectionUpdate", update);
+		editor.on("focus", update);
+		editor.on("blur", update);
+		return () => {
+			editor.off("transaction", update);
+			editor.off("selectionUpdate", update);
+			editor.off("focus", update);
+			editor.off("blur", update);
+		};
+	};
 	useSubscription(editor ? subscribeToEditor : null, update);
 	useEventListener(editor ? viewportRef : null, "scroll", update, {
 		passive: true,

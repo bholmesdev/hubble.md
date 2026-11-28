@@ -3,7 +3,7 @@ import type {
 	MouseEvent as ReactMouseEvent,
 	PointerEvent as ReactPointerEvent,
 } from "react";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 type Drag = {
 	id: string;
@@ -34,7 +34,7 @@ export function useTabDrag(
 	const canDrag = !disabled && Boolean(onReorder);
 	const drag = canDrag && preview?.order === order ? preview : null;
 
-	const cancel = useCallback(() => {
+	const cancel = () => {
 		const current = session.current;
 		session.current = null;
 		setPreview(null);
@@ -42,18 +42,15 @@ export function useTabDrag(
 		if (current?.button.hasPointerCapture(current.pointerId)) {
 			current.button.releasePointerCapture(current.pointerId);
 		}
-	}, []);
+	};
 
-	const bindTab = useCallback(
-		(button: HTMLButtonElement | null) => {
-			if (!button || !canDrag) return;
-			return () => {
-				const current = session.current;
-				if (current?.button === button && current.order === order) cancel();
-			};
-		},
-		[cancel, canDrag, order],
-	);
+	const bindTab = (button: HTMLButtonElement | null) => {
+		if (!button || !canDrag) return;
+		return () => {
+			const current = session.current;
+			if (current?.button === button && current.order === order) cancel();
+		};
+	};
 
 	useEventListener("window", "blur", cancel);
 
