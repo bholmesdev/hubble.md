@@ -309,11 +309,10 @@ function createTerminalSessions() {
 
 export function TerminalPanel() {
 	const isOpen = useStoreValue(terminalOpenStore);
-	const [controller] = useState(createTerminalSessions);
-	const { dispatch } = controller;
-	const { sessions, activeSessionId, startError } = useStoreValue(
-		controller.state,
+	const [{ attach, dispatch, remove, start, state }] = useState(
+		createTerminalSessions,
 	);
+	const { sessions, activeSessionId, startError } = useStoreValue(state);
 	const launchFileSettled = useStoreValue(launchFileSettledStore);
 	const position = useStoreValue(terminalPositionStore);
 	const isRight = position === "right";
@@ -345,7 +344,7 @@ export function TerminalPanel() {
 
 	const handleCloseSession = async (sessionId: string) => {
 		await desktopApi.terminalStop(sessionId);
-		controller.remove(sessionId);
+		remove(sessionId);
 	};
 
 	const beginRename = (session: Session) => {
@@ -364,7 +363,7 @@ export function TerminalPanel() {
 
 	return (
 		<div
-			ref={controller.attach}
+			ref={attach}
 			style={
 				isRight
 					? { width: isOpen ? width : undefined }
@@ -464,7 +463,7 @@ export function TerminalPanel() {
 						variant="ghost"
 						size="icon-sm"
 						className="ml-1"
-						onClick={() => void controller.start("bash")}
+						onClick={() => void start("bash")}
 						disabled={!launchFileSettled}
 						aria-label="New Terminal"
 						title="New Terminal"
@@ -498,7 +497,7 @@ export function TerminalPanel() {
 						)}
 					>
 						<TerminalInstance
-							onExit={controller.remove}
+							onExit={remove}
 							sessionId={session.id}
 							isActive={activeSessionId === session.id}
 						/>
