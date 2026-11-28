@@ -3,13 +3,7 @@
 // The grid pattern is here for its keyboard model (one tab stop, arrows inside),
 // and table markup would fight every bit of the layout to get there.
 
-import {
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import MingcuteCheckCircleFill from "~icons/mingcute/check-circle-fill";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
 import MingcuteCopy2Line from "~icons/mingcute/copy-2-line";
@@ -67,28 +61,25 @@ export function ReviewCommentList({
 		if (target && target !== document.activeElement) target.focus();
 	}, [cell.col, threads.length, navigating, row]);
 
-	const onKeyDown = useCallback(
-		(event: React.KeyboardEvent) => {
-			const last = threads.length - 1;
-			const col = cell.col;
-			const next: Cell | undefined = {
-				ArrowDown: { row: row + 1, col },
-				ArrowUp: { row: row - 1, col },
-				ArrowRight: { row, col: col + 1 },
-				ArrowLeft: { row, col: col - 1 },
-				Home: { row: 0, col },
-				End: { row: last, col },
-			}[event.key];
-			if (!next) return;
-			event.preventDefault();
-			setNavigating(true);
-			setCell({
-				row: clamp(next.row, last),
-				col: clamp(next.col, LAST_COLUMN),
-			});
-		},
-		[cell.col, threads.length, row],
-	);
+	const onKeyDown = (event: React.KeyboardEvent) => {
+		const last = threads.length - 1;
+		const col = cell.col;
+		const next: Cell | undefined = {
+			ArrowDown: { row: row + 1, col },
+			ArrowUp: { row: row - 1, col },
+			ArrowRight: { row, col: col + 1 },
+			ArrowLeft: { row, col: col - 1 },
+			Home: { row: 0, col },
+			End: { row: last, col },
+		}[event.key];
+		if (!next) return;
+		event.preventDefault();
+		setNavigating(true);
+		setCell({
+			row: clamp(next.row, last),
+			col: clamp(next.col, LAST_COLUMN),
+		});
+	};
 
 	return (
 		<div
