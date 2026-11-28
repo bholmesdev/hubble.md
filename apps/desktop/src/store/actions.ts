@@ -3,7 +3,7 @@ import {
 	type CommandId,
 	isDefaultCommandBinding,
 	setCommandBindings,
-} from "@hubble.md/editor";
+} from "@hubble.md/commands";
 import type { ReviewThread } from "@hubble.md/ui";
 import { toast } from "sonner";
 import changelogRaw from "../../../../CHANGELOG.md?raw";

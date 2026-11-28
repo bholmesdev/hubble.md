@@ -280,6 +280,7 @@ export function TabStrip({
 											/>
 										) : (
 											<button
+												ref={tabDrag.bindTab}
 												type="button"
 												role="tab"
 												aria-selected={active}

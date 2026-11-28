@@ -1,3 +1,4 @@
+export { useCommandBindings } from "@hubble.md/commands/react";
 export { AppShellFrame } from "./components/AppShellFrame";
 export { EditableFileTitle } from "./components/EditableFileTitle";
 export {
@@ -84,7 +85,6 @@ export {
 export {
 	formatCommandShortcut,
 	formatShortcut,
-	useCommandBindings,
 	useCommandShortcut,
 	useCommandShortcutLabel,
 } from "./lib/shortcut";

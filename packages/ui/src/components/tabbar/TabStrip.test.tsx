@@ -341,9 +341,9 @@ describe("TabStrip", () => {
 });
 
 describe("tab dragging", () => {
-	function setup() {
+	function setup(props: Partial<TabStripProps> = {}) {
 		const onReorder = vi.fn();
-		const result = renderStrip({ onReorder });
+		const result = renderStrip({ onReorder, ...props });
 		const [active, inactive] = tabs();
 		for (const button of [active, inactive]) {
 			let captured = false;
@@ -421,9 +421,54 @@ describe("tab dragging", () => {
 		expect(onActivate).toHaveBeenCalledExactlyOnceWith("b");
 	});
 
+	it("discards the drag when the order changes before release", () => {
+		const { inactive, onActivate, onReorder, rerender } = setup();
+		pointer(inactive, "pointerdown", 180);
+		pointer(inactive, "pointermove", 80);
+		rerender({
+			tabs: [
+				{ id: "b", label: "notes", title: "/w/notes.md" },
+				{ id: "a", label: "plan", title: "/w/plan.md" },
+			],
+		});
+		expect(inactive.releasePointerCapture).toHaveBeenCalledWith(1);
+		expect(inactive.parentElement?.style.transform).toBe("");
+		pointer(inactive, "pointerup", 80);
+		act(() => inactive.click());
+		expect(onReorder).not.toHaveBeenCalled();
+		expect(onActivate).not.toHaveBeenCalled();
+	});
+
+	it("releases capture when the dragged tab leaves the DOM", () => {
+		const { inactive, rerender } = setup();
+		pointer(inactive, "pointerdown", 180);
+		pointer(inactive, "pointermove", 80);
+		rerender({ tabs: [] });
+		expect(inactive.releasePointerCapture).toHaveBeenCalledWith(1);
+	});
+
+	it("does not resume a drag after the strip collapses and expands", () => {
+		const resize = mockResize(240);
+		const { inactive, onActivate, onReorder } = setup({
+			onCollapsedChange: vi.fn(),
+		});
+		pointer(inactive, "pointerdown", 180);
+		pointer(inactive, "pointermove", 80);
+		resize(80);
+		expect(inactive.releasePointerCapture).toHaveBeenCalledWith(1);
+		resize(240);
+		pointer(inactive, "pointerup", 80);
+		act(() => inactive.click());
+		expect(onReorder).not.toHaveBeenCalled();
+		expect(onActivate).not.toHaveBeenCalled();
+		expect(inactive.parentElement?.style.transform).toBe("");
+	});
+
 	it.each([
 		"Escape",
 		"pointercancel",
+		"lostpointercapture",
+		"window blur",
 	])("cancels with %s without reordering", (cancel) => {
 		const { active, inactive, onActivate, onReorder } = setup();
 		pointer(inactive, "pointerdown", 180);
@@ -437,6 +482,8 @@ describe("tab dragging", () => {
 					}),
 				),
 			);
+		} else if (cancel === "window blur") {
+			act(() => window.dispatchEvent(new Event("blur")));
 		} else {
 			pointer(inactive, cancel, 60);
 		}

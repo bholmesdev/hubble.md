@@ -32,6 +32,12 @@ importers:
       '@floating-ui/dom':
         specifier: ^1.7.5
         version: 1.7.6
+      '@hubble.md/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
+      '@hubble.md/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@hubble.md/editor':
         specifier: workspace:*
         version: link:../../packages/editor
@@ -321,6 +327,37 @@ importers:
         specifier: ~5.8.3
         version: 5.8.3
 
+  packages/commands:
+    dependencies:
+      '@hubble.md/core':
+        specifier: workspace:*
+        version: link:../core
+      keymatch:
+        specifier: ^1.0.5
+        version: 1.0.5
+      react:
+        specifier: ^19.2.0
+        version: 19.2.4
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.2.14
+      '@types/react-dom':
+        specifier: ^19.1.6
+        version: 19.2.3(@types/react@19.2.14)
+      happy-dom:
+        specifier: ^20.10.3
+        version: 20.10.3
+      react-dom:
+        specifier: ^19.1.0
+        version: 19.2.4(react@19.2.4)
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@25.5.0)(happy-dom@20.10.3)(jiti@2.6.1)(lightningcss@1.30.2)(msw@2.12.13(@types/node@25.5.0)(typescript@5.8.3))(yaml@2.9.0)
+
   packages/convex-client:
     dependencies:
       '@hubble.md/sync':
@@ -336,6 +373,31 @@ importers:
       typescript:
         specifier: ~5.8.3
         version: 5.8.3
+
+  packages/core:
+    dependencies:
+      react:
+        specifier: ^19.2.0
+        version: 19.2.4
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.2.14
+      '@types/react-dom':
+        specifier: ^19.1.6
+        version: 19.2.3(@types/react@19.2.14)
+      happy-dom:
+        specifier: ^20.10.3
+        version: 20.10.3
+      react-dom:
+        specifier: ^19.1.0
+        version: 19.2.4(react@19.2.4)
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@25.5.0)(happy-dom@20.10.3)(jiti@2.6.1)(lightningcss@1.30.2)(msw@2.12.13(@types/node@25.5.0)(typescript@5.8.3))(yaml@2.9.0)
 
   packages/editor:
     dependencies:
@@ -427,6 +489,12 @@ importers:
       '@floating-ui/dom':
         specifier: ^1.7.5
         version: 1.7.6
+      '@hubble.md/commands':
+        specifier: workspace:*
+        version: link:../commands
+      '@hubble.md/core':
+        specifier: workspace:*
+        version: link:../core
       '@hubble.md/editor':
         specifier: workspace:*
         version: link:../editor

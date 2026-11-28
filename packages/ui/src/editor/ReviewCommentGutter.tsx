@@ -1,3 +1,4 @@
+import { useEventListener } from "@hubble.md/core/events";
 import type { Editor } from "@tiptap/core";
 import {
 	type CSSProperties,
@@ -24,17 +25,14 @@ export function useLayoutChange(
 	viewportRef: RefObject<HTMLDivElement | null>,
 	onChange: () => void,
 ) {
+	useEventListener(viewportRef, "scroll", onChange, { passive: true });
+	useEventListener("window", "resize", onChange);
 	useEffect(() => {
 		const viewport = viewportRef.current;
-		viewport?.addEventListener("scroll", onChange, { passive: true });
-		window.addEventListener("resize", onChange);
-		const observer = viewport ? new ResizeObserver(onChange) : null;
-		if (viewport) observer?.observe(viewport);
-		return () => {
-			viewport?.removeEventListener("scroll", onChange);
-			window.removeEventListener("resize", onChange);
-			observer?.disconnect();
-		};
+		if (!viewport) return;
+		const observer = new ResizeObserver(onChange);
+		observer.observe(viewport);
+		return () => observer.disconnect();
 	}, [onChange, viewportRef]);
 }
 
@@ -90,65 +88,59 @@ export function ReviewCommentGutter({
 
 	if (popoverOpen && hoveredBlock !== null) setHoveredBlock(null);
 
-	useEffect(() => {
+	const clearHover = () => setHoveredBlock(null);
+
+	useEventListener(viewportRef, "mousemove", (event: MouseEvent) => {
 		const viewport = viewportRef.current;
 		if (!viewport) return;
-		const clearHover = () => setHoveredBlock(null);
-		const updateHover = (event: MouseEvent) => {
-			if (popoverOpen || !editor.state.selection.empty) {
-				clearHover();
-				return;
-			}
-			const contentRect = editor.view.dom.getBoundingClientRect();
-			if (
-				event.clientY < contentRect.top ||
-				event.clientY > contentRect.bottom
-			) {
-				clearHover();
-				return;
-			}
-			// Trigger near the gutter only. A full-line zone flickers as the
-			// pointer crosses the text/button boundary and fights normal text
-			// hovering. The zone runs out to the viewport edge so there is no
-			// dead patch between the text and the button.
-			const viewportRect = viewport.getBoundingClientRect();
-			const paddingInlineEnd =
-				Number.parseFloat(getComputedStyle(editor.view.dom).paddingInlineEnd) ||
-				0;
-			const textInlineEnd = contentRect.right - paddingInlineEnd;
-			if (
-				event.clientX < textInlineEnd - HOVER_TEXT_BUFFER_PX ||
-				event.clientX > viewportRect.right
-			) {
-				clearHover();
-				return;
-			}
-			const coords = editor.view.posAtCoords({
-				// Probe just inside the text box. ProseMirror cannot resolve a
-				// document position from the editor element's inline padding.
-				left: Math.min(event.clientX, textInlineEnd - 1),
-				top: event.clientY,
-			});
-			if (!coords) {
-				clearHover();
-				return;
-			}
-			const range = textblockRangeAt(editor, coords.pos);
-			setHoveredBlock((current) =>
-				range && current?.from === range.from && current?.to === range.to
-					? current
-					: range,
-			);
-		};
-		viewport.addEventListener("mousemove", updateHover);
-		viewport.addEventListener("mouseleave", clearHover);
-		viewport.addEventListener("scroll", clearHover, { passive: true });
-		return () => {
-			viewport.removeEventListener("mousemove", updateHover);
-			viewport.removeEventListener("mouseleave", clearHover);
-			viewport.removeEventListener("scroll", clearHover);
-		};
-	}, [editor, popoverOpen, viewportRef]);
+		if (popoverOpen || !editor.state.selection.empty) {
+			clearHover();
+			return;
+		}
+		const contentRect = editor.view.dom.getBoundingClientRect();
+		if (event.clientY < contentRect.top || event.clientY > contentRect.bottom) {
+			clearHover();
+			return;
+		}
+		// Trigger near the gutter only. A full-line zone flickers as the
+		// pointer crosses the text/button boundary and fights normal text
+		// hovering. The zone runs out to the viewport edge so there is no
+		// dead patch between the text and the button.
+		const viewportRect = viewport.getBoundingClientRect();
+		const paddingInlineEnd =
+			Number.parseFloat(getComputedStyle(editor.view.dom).paddingInlineEnd) ||
+			0;
+		const textInlineEnd = contentRect.right - paddingInlineEnd;
+		if (
+			event.clientX < textInlineEnd - HOVER_TEXT_BUFFER_PX ||
+			event.clientX > viewportRect.right
+		) {
+			clearHover();
+			return;
+		}
+		const coords = editor.view.posAtCoords({
+			// Probe just inside the text box. ProseMirror cannot resolve a
+			// document position from the editor element's inline padding.
+			left: Math.min(event.clientX, textInlineEnd - 1),
+			top: event.clientY,
+		});
+		if (!coords) {
+			clearHover();
+			return;
+		}
+		const range = textblockRangeAt(editor, coords.pos);
+		setHoveredBlock((current) =>
+			range && current?.from === range.from && current?.to === range.to
+				? current
+				: range,
+		);
+	});
+
+	useEventListener(viewportRef, "mouseleave", clearHover);
+
+	useEventListener(viewportRef, "scroll", clearHover, {
+		passive: true,
+	});
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
 	useLayoutEffect(remeasure, [remeasure]);

@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import type { AppCommandId } from "@hubble.md/editor";
+import type { AppCommandId } from "@hubble.md/commands";
 import {
 	Button,
 	commandReviewThread,

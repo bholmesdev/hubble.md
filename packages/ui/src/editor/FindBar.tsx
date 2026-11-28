@@ -1,6 +1,6 @@
+import { useWindowCommands } from "@hubble.md/commands/react";
 import {
 	type FindState,
-	getCommandBinding,
 	getFindState,
 	selectFindMatch,
 } from "@hubble.md/editor";
@@ -10,7 +10,6 @@ import { keymatch } from "keymatch";
 import {
 	type KeyboardEvent as ReactKeyboardEvent,
 	type ReactNode,
-	useEffect,
 	useRef,
 	useState,
 } from "react";
@@ -75,36 +74,28 @@ export function FindBar({ editor }: { editor: Editor | null }) {
 		});
 	};
 
-	useEffect(
-		() => {
-			const handleKeyDown = (event: KeyboardEvent) => {
-				if (open && event.key === "Escape") {
-					event.preventDefault();
-					close();
-					return;
-				}
-				if (keymatch(event, "CmdOrCtrl+Alt+f")) {
-					if (!editor?.isEditable) return;
-					if (!editor.isFocused && !open) return;
-					event.preventDefault();
+	useWindowCommands(
+		[
+			{ key: "Escape", enabled: () => open, run: close },
+			{
+				shortcut: "CmdOrCtrl+Alt+f",
+				enabled: () =>
+					Boolean(editor?.isEditable && (editor.isFocused || open)),
+				run: () => {
 					if (open) toggleReplace(true);
 					else {
 						setReplaceOpen(true);
 						openFind();
 					}
-					return;
-				}
-				const binding = getCommandBinding("app.find");
-				if (!binding || !keymatch(event, binding)) return;
-				if (!editor?.isFocused && !open) return;
-				event.preventDefault();
-				openFind();
-			};
-			window.addEventListener("keydown", handleKeyDown);
-			return () => window.removeEventListener("keydown", handleKeyDown);
-		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-		[close, editor, open, openFind, toggleReplace],
+				},
+			},
+			{
+				command: "app.find",
+				enabled: () => Boolean(editor?.isFocused || open),
+				run: openFind,
+			},
+		],
+		{ scope: "editor" },
 	);
 
 	if (!editor || !open) return null;

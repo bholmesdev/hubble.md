@@ -1,4 +1,5 @@
-import { startTransition, useEffect, useEffectEvent, useState } from "react";
+import { useSubscription } from "@hubble.md/core/events";
+import { startTransition, useEffect, useState } from "react";
 import { z } from "zod/v4";
 import { fileNameFromPath, normalizeDisplayPath } from "../lib/filePath";
 
@@ -55,6 +56,13 @@ type ExpandedState = {
 const expandedFoldersSchema = z.array(z.string());
 
 const allFoldersListeners = new Set<(expanded: boolean) => void>();
+
+function subscribeToFolderExpansion(listener: (expanded: boolean) => void) {
+	allFoldersListeners.add(listener);
+	return () => {
+		allFoldersListeners.delete(listener);
+	};
+}
 
 /** Expand or collapse every folder in each mounted sidebar. */
 export function setAllSidebarFoldersExpanded(expanded: boolean) {
@@ -152,14 +160,7 @@ export function useSidebarTree({
 		});
 	};
 
-	const onAllFoldersExpanded = useEffectEvent(setAllFoldersExpanded);
-	useEffect(() => {
-		const listener = (expanded: boolean) => onAllFoldersExpanded(expanded);
-		allFoldersListeners.add(listener);
-		return () => {
-			allFoldersListeners.delete(listener);
-		};
-	}, []);
+	useSubscription(subscribeToFolderExpansion, setAllFoldersExpanded);
 
 	return {
 		collapseFolder,

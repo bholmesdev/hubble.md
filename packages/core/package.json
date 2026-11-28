@@ -1,0 +1,29 @@
+{
+	"name": "@hubble.md/core",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./events": {
+			"types": "./dist/events.d.ts",
+			"default": "./dist/events.js"
+		}
+	},
+	"scripts": {
+		"build": "tsc -p tsconfig.json",
+		"dev": "tsc -p tsconfig.json --watch",
+		"test": "vitest run",
+		"typecheck": "tsc -p tsconfig.json --noEmit"
+	},
+	"peerDependencies": {
+		"react": "^19.2.0"
+	},
+	"devDependencies": {
+		"@types/react": "^19.2.0",
+		"@types/react-dom": "^19.1.6",
+		"happy-dom": "^20.10.3",
+		"react-dom": "^19.1.0",
+		"typescript": "~5.8.3",
+		"vitest": "^3.2.4"
+	}
+}

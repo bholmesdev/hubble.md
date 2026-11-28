@@ -15,8 +15,8 @@ import {
 	useSensor,
 	useSensors,
 } from "@dnd-kit/core";
-import { getCommandBinding } from "@hubble.md/editor";
-import { keymatch } from "keymatch";
+import { matchesCommandShortcut } from "@hubble.md/commands/react";
+import { useEventListener } from "@hubble.md/core/events";
 import {
 	type CSSProperties,
 	forwardRef,
@@ -719,11 +719,9 @@ export function Sidebar({
 		for (const folderId of actionable.folders) onDeleteFolder?.(folderId);
 	};
 	const handleTreeKeyDown = (event: React.KeyboardEvent) => {
-		const deleteBinding = getCommandBinding("app.delete");
 		if (
 			!isEditableEventTarget(event.target) &&
-			deleteBinding &&
-			keymatch(event.nativeEvent, deleteBinding)
+			matchesCommandShortcut(event.nativeEvent, "app.delete")
 		) {
 			const focusedRow = focusedIndex === null ? null : rows[focusedIndex];
 			const focusedKey = focusedRow ? sidebarRowKey(focusedRow) : null;
@@ -786,19 +784,17 @@ export function Sidebar({
 	// The selection follows the open file, so a bold row is always highlighted
 	// too, however the file was opened. Returning to the editor also snaps a
 	// selection that keyboard navigation moved back to the open file.
-	useEffect(() => {
-		const selectOpenFile = () => {
-			focusItem(selectionCountRef.current > 1 ? null : activeItemRef.current);
-			setSelection((current) => snapSidebarSelection(current, highlightPath));
-		};
-		const isEditorTarget = (target: EventTarget | null) =>
-			target instanceof Element && target.closest(EDITOR_INPUT_SELECTOR);
-		const onFocusIn = (event: FocusEvent) => {
-			if (isEditorTarget(event.target)) selectOpenFile();
-		};
-		document.addEventListener("focusin", onFocusIn);
-		return () => document.removeEventListener("focusin", onFocusIn);
-	}, [focusItem, highlightPath]);
+	const selectOpenFile = () => {
+		focusItem(selectionCountRef.current > 1 ? null : activeItemRef.current);
+		setSelection((current) => snapSidebarSelection(current, highlightPath));
+	};
+
+	const isEditorTarget = (target: EventTarget | null) =>
+		target instanceof Element && target.closest(EDITOR_INPUT_SELECTOR);
+
+	useEventListener("document", "focusin", (event: FocusEvent) => {
+		if (isEditorTarget(event.target)) selectOpenFile();
+	});
 
 	// Each list remounts at its top when shown. Reveal the open file when the
 	// tree comes back, since it may have changed while another view showed.
@@ -880,6 +876,13 @@ export function Sidebar({
 		renameInputRef.current?.select();
 	}, [renamingItem]);
 
+	const updateFooterBorder = () => {
+		const navEl = navRef.current;
+		setShowFooterBorder(navEl ? shouldShowFooterDivider(navEl) : false);
+	};
+	useEventListener(navRef, "scroll", updateFooterBorder, { passive: true });
+	useEventListener("window", "resize", updateFooterBorder);
+
 	useEffect(() => {
 		const navEl = navRef.current;
 		if (!navEl) {
@@ -891,17 +894,11 @@ export function Sidebar({
 		};
 		update();
 		const observer = new MutationObserver(() => update());
-		navEl.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
 		observer.observe(navEl, {
 			childList: true,
 			subtree: true,
 		});
-		return () => {
-			navEl.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
-			observer.disconnect();
-		};
+		return () => observer.disconnect();
 	}, []);
 
 	const resetRename = () => {
