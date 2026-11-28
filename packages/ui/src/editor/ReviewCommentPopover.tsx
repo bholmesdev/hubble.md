@@ -441,7 +441,8 @@ export function ReviewCommentPopover({
 		);
 		let latest = 0;
 		const stop = autoUpdate(reference, popover, () => {
-			const request = ++latest;
+			latest += 1;
+			const request = latest;
 			void computePosition(reference, popover, {
 				strategy: "absolute",
 				placement: "bottom-start",
@@ -466,7 +467,7 @@ export function ReviewCommentPopover({
 			});
 		});
 		return () => {
-			latest++;
+			latest += 1;
 			stop();
 			popoverRef.current = null;
 		};
