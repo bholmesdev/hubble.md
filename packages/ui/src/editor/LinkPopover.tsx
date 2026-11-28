@@ -1,6 +1,6 @@
 import { computePosition, flip, offset, shift } from "@floating-ui/dom";
 import { useWindowCommands } from "@hubble.md/commands/react";
-import { useEventListener } from "@hubble.md/core/events";
+import { useEventListener, useSubscription } from "@hubble.md/core/events";
 import { useResizeObserver } from "@hubble.md/core/layout";
 import {
 	getActiveLinkRange,
@@ -9,14 +9,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { keymatch } from "keymatch";
-import {
-	type RefObject,
-	useEffect,
-	useLayoutEffect,
-	useReducer,
-	useRef,
-	useState,
-} from "react";
+import { type RefObject, useReducer, useRef, useState } from "react";
 import MingcuteArrowRightLine from "~icons/mingcute/arrow-right-line";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
 import MingcuteCopy2Line from "~icons/mingcute/copy-2-line";
@@ -417,8 +410,6 @@ function updateFloatingPosition(
 	floatingEl: HTMLDivElement,
 	pos: number,
 	mode: PopoverMode,
-	setX: (x: number) => void,
-	setY: (y: number) => void,
 ) {
 	const boundaryPadding = {
 		top: 8,
@@ -445,9 +436,6 @@ function updateFloatingPosition(
 				padding: boundaryPadding,
 			}),
 		],
-	}).then(({ x, y }) => {
-		setX(x);
-		setY(y);
 	});
 }
 
@@ -473,86 +461,6 @@ function playPreviewRevealAnimation(previewButton: HTMLDivElement) {
 			easing,
 		},
 	);
-}
-
-function usePreviewRevealAnimation({
-	mode,
-	activeKey,
-	inputMode,
-	positionUpdateRef,
-}: {
-	mode: PopoverMode;
-	activeKey: string | null;
-	inputMode: "pointer" | "keyboard";
-	positionUpdateRef: RefObject<
-		((reason?: PositionUpdateReason) => void) | null
-	>;
-}) {
-	const previewButtonRef = useRef<HTMLDivElement | null>(null);
-	const previewRevealAnimationRef = useRef<Animation | null>(null);
-	const previousPopoverModeRef = useRef<PopoverMode>(mode);
-	const previousPreviewKeyRef = useRef<string | null>(activeKey);
-
-	const playPreviewReveal = () => {
-		const previewButton = previewButtonRef.current;
-		if (!previewButton) return;
-		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-		previewRevealAnimationRef.current?.cancel();
-		const animation = playPreviewRevealAnimation(previewButton);
-		previewRevealAnimationRef.current = animation;
-		animation.addEventListener(
-			"finish",
-			() => {
-				if (previewRevealAnimationRef.current === animation) {
-					previewRevealAnimationRef.current = null;
-				}
-				positionUpdateRef.current?.("layout");
-			},
-			{ once: true },
-		);
-		animation.addEventListener(
-			"cancel",
-			() => {
-				if (previewRevealAnimationRef.current === animation) {
-					previewRevealAnimationRef.current = null;
-				}
-			},
-			{ once: true },
-		);
-	};
-
-	useEffect(() => {
-		return () => {
-			previewRevealAnimationRef.current?.cancel();
-		};
-	}, []);
-
-	useEffect(
-		() => {
-			const previousMode = previousPopoverModeRef.current;
-			const previousPreviewKey = previousPreviewKeyRef.current;
-			const shouldRevealFromHidden =
-				previousMode === "hidden" && mode === "preview";
-			const shouldReplayPreviewReveal =
-				previousMode === "preview" &&
-				mode === "preview" &&
-				inputMode === "pointer" &&
-				previousPreviewKey !== null &&
-				activeKey !== null &&
-				previousPreviewKey !== activeKey;
-
-			if (shouldRevealFromHidden || shouldReplayPreviewReveal) {
-				playPreviewReveal();
-			}
-
-			previousPopoverModeRef.current = mode;
-			previousPreviewKeyRef.current = activeKey;
-		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes the render-local callback.
-		[mode, activeKey, inputMode, playPreviewReveal],
-	);
-
-	return previewButtonRef;
 }
 
 function PreviewLabel({ text }: { text: string }) {
@@ -626,19 +534,13 @@ export function LinkPopover({
 	const anchorRef = useRef(INITIAL_LINK_ANCHOR_STATE);
 	const lastSelectionActiveKeyRef = useRef<string | null>(null);
 	const expandNextLinkSessionRef = useRef(false);
-	const selectHrefAfterAutofillRef = useRef(false);
+	const pendingPreviewReveal = useRef<{ key: string | null } | null>(null);
 	const originalWikiTargetRef = useRef<{
 		activeKey: string;
 		target: string;
 	} | null>(null);
 	const positionRequestIdRef = useRef(0);
 	const [animatePosition, setAnimatePosition] = useState(false);
-	const previewButtonRef = usePreviewRevealAnimation({
-		mode: machineState.mode,
-		activeKey: machineState.activeKey,
-		inputMode,
-		positionUpdateRef,
-	});
 
 	// Creation-mode state
 	const [creationCursorPos, setCreationCursorPos] = useState<number | null>(
@@ -660,28 +562,31 @@ export function LinkPopover({
 		wikiSuggestions.length === 0
 			? 0
 			: Math.min(activeSuggestionIndex, wikiSuggestions.length - 1);
-	const wikiSuggestionCount = wikiSuggestions.length;
-
-	useEffect(() => {
-		machineStateRef.current = machineState;
-	}, [machineState]);
-	// Reposition when the suggestion list appears, disappears, or changes height.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the count change is the layout signal.
-	useLayoutEffect(() => {
-		positionUpdateRef.current?.("layout");
-	}, [wikiSuggestionCount]);
-	useLayoutEffect(() => {
-		if (machineState.mode !== "creating" && machineState.mode !== "actions")
-			return;
-		positionUpdateRef.current?.("layout");
-	}, [machineState.mode]);
-
 	const dispatchMachineEvent = (event: MachineEvent) => {
 		const previousState = machineStateRef.current;
 		const nextState = machineReducer(previousState, event);
 		machineStateRef.current = nextState;
+		if (nextState.mode !== "preview") {
+			pendingPreviewReveal.current = null;
+		} else if (
+			previousState.mode === "hidden" ||
+			(previousState.mode === "preview" &&
+				inputMode === "pointer" &&
+				previousState.activeKey !== null &&
+				nextState.activeKey !== null &&
+				previousState.activeKey !== nextState.activeKey)
+		) {
+			pendingPreviewReveal.current = { key: nextState.activeKey };
+		}
 		onCursorModeChange?.(getCursorModeForMachineState(nextState));
 		dispatch(event);
+		if (
+			editor &&
+			previousState.mode === "creating" &&
+			nextState.mode !== "creating"
+		) {
+			clearGhostText(editor);
+		}
 	};
 	const setAnchorState = (event: LinkAnchorEvent) => {
 		anchorRef.current = linkAnchorReducer(anchorRef.current, event);
@@ -786,116 +691,154 @@ export function LinkPopover({
 	};
 
 	// ── Link detection + positioning for existing links ─────────────
-	useEffect(() => {
-		if (!editor) return;
-		const update = (reason: PositionUpdateReason = "layout") => {
-			const { link, activeKey } = getLinkSession(editor);
-			if (!link || !activeKey || link.kind !== "wiki") {
-				originalWikiTargetRef.current = null;
-			} else if (originalWikiTargetRef.current?.activeKey !== activeKey) {
-				originalWikiTargetRef.current = {
-					activeKey,
-					target: link.target || link.href,
-				};
-			}
-			setActiveLink(link);
-			if (link)
-				setHrefValue(link.kind === "wiki" ? (link.target ?? "") : link.href);
-			dispatchMachineEvent({
-				type: "LINK_SESSION_CHANGED",
+	const updatePosition = (reason: PositionUpdateReason = "layout") => {
+		if (!editor || editor.isDestroyed) return;
+		const { link, activeKey } = getLinkSession(editor);
+		if (!link || !activeKey || link.kind !== "wiki") {
+			originalWikiTargetRef.current = null;
+		} else if (originalWikiTargetRef.current?.activeKey !== activeKey) {
+			originalWikiTargetRef.current = {
 				activeKey,
-			});
-			if (expandNextLinkSessionRef.current && activeKey) {
-				expandNextLinkSessionRef.current = false;
-				dispatchMachineEvent({ type: "EXPAND_REQUESTED" });
-			}
+				target: link.target || link.href,
+			};
+		}
+		setActiveLink(link);
+		if (link)
+			setHrefValue(link.kind === "wiki" ? (link.target ?? "") : link.href);
+		dispatchMachineEvent({
+			type: "LINK_SESSION_CHANGED",
+			activeKey,
+		});
+		if (expandNextLinkSessionRef.current && activeKey) {
+			expandNextLinkSessionRef.current = false;
+			dispatchMachineEvent({ type: "EXPAND_REQUESTED" });
+		}
 
-			const viewport = viewportRef.current;
-			const floatingEl = popoverRef.current;
-			const isCreating =
-				machineStateRef.current.mode === "creating" &&
-				creationCursorPos !== null;
-			const shouldPosition = Boolean(
-				link || machineStateRef.current.pendingCreation || isCreating,
-			);
-			// Transitions are allowed only when the popover is already anchored
-			// to this exact link. Read the ref before advancing so we can compare
-			// against the previous anchor state.
-			const isAnchored =
-				activeKey !== null &&
-				anchorRef.current.activeKey === activeKey &&
-				anchorRef.current.anchoredKey === activeKey;
-			const shouldDetach = shouldDetachAnchor({
-				reason,
-				inputMode,
-				activeKey,
-				previousSelectionActiveKey: lastSelectionActiveKeyRef.current,
-			});
+		const viewport = viewportRef.current;
+		const floatingEl = popoverRef.current;
+		const isCreating =
+			machineStateRef.current.mode === "creating" && creationCursorPos !== null;
+		const shouldPosition = Boolean(
+			link || machineStateRef.current.pendingCreation || isCreating,
+		);
+		// Transitions are allowed only when the popover is already anchored
+		// to this exact link. Read the ref before advancing so we can compare
+		// against the previous anchor state.
+		const isAnchored =
+			activeKey !== null &&
+			anchorRef.current.activeKey === activeKey &&
+			anchorRef.current.anchoredKey === activeKey;
+		const shouldDetach = shouldDetachAnchor({
+			reason,
+			inputMode,
+			activeKey,
+			previousSelectionActiveKey: lastSelectionActiveKeyRef.current,
+		});
 
-			setAnchorState({
-				type: "LINK_SYNCED",
-				activeKey,
-				shouldDetach,
-			});
-			setAnimatePosition(isAnchored && reason === "selection" && !shouldDetach);
-			if (reason === "selection") {
-				lastSelectionActiveKeyRef.current = activeKey;
-			}
-			if (!viewport || !floatingEl || !shouldPosition) return;
-			const requestId = ++positionRequestIdRef.current;
-			void updateFloatingPosition(
-				editor,
-				viewport,
-				floatingEl,
-				isCreating ? creationCursorPos : editor.state.selection.from,
-				machineStateRef.current.mode,
-				setFloatingX,
-				setFloatingY,
-			).then(() => {
-				if (requestId !== positionRequestIdRef.current) return;
-				setAnchorState({ type: "POSITIONED", activeKey });
-			});
-		};
-		positionUpdateRef.current = update;
-		update();
+		setAnchorState({
+			type: "LINK_SYNCED",
+			activeKey,
+			shouldDetach,
+		});
+		setAnimatePosition(isAnchored && reason === "selection" && !shouldDetach);
+		if (reason === "selection") {
+			lastSelectionActiveKeyRef.current = activeKey;
+		}
+		const requestId = ++positionRequestIdRef.current;
+		if (!viewport || !floatingEl || !shouldPosition) return;
+		void updateFloatingPosition(
+			editor,
+			viewport,
+			floatingEl,
+			isCreating ? creationCursorPos : editor.state.selection.from,
+			machineStateRef.current.mode,
+		).then(({ x, y }) => {
+			if (requestId !== positionRequestIdRef.current) return;
+			setFloatingX(x);
+			setFloatingY(y);
+			setAnchorState({ type: "POSITIONED", activeKey });
+		});
+	};
 
-		const handleSelectionUpdate = () => update("selection");
-		const handleTransaction = () => update("transaction");
-		const handleFocus = () => update("focus");
-		const handleBlur = () => update("blur");
-
-		editor.on("selectionUpdate", handleSelectionUpdate);
-		editor.on("transaction", handleTransaction);
-		editor.on("focus", handleFocus);
-		editor.on("blur", handleBlur);
-
+	const subscribeToLinkSession = (
+		notify: (reason: PositionUpdateReason) => void,
+	) => {
+		if (!editor) return () => {};
+		const selection = () => notify("selection");
+		const transaction = () => notify("transaction");
+		const focus = () => notify("focus");
+		const blur = () => notify("blur");
+		editor.on("selectionUpdate", selection);
+		editor.on("transaction", transaction);
+		editor.on("focus", focus);
+		editor.on("blur", blur);
+		notify("layout");
 		return () => {
-			positionUpdateRef.current = null;
-			editor.off("selectionUpdate", handleSelectionUpdate);
-			editor.off("transaction", handleTransaction);
-			editor.off("focus", handleFocus);
-			editor.off("blur", handleBlur);
+			editor.off("selectionUpdate", selection);
+			editor.off("transaction", transaction);
+			editor.off("focus", focus);
+			editor.off("blur", blur);
 		};
-	}, [
-		editor,
-		viewportRef,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		dispatchMachineEvent,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		setAnchorState,
-		creationCursorPos,
-		inputMode,
-	]);
-
+	};
+	useSubscription(editor ? subscribeToLinkSession : null, updatePosition);
 	useEventListener(editor ? "window" : null, "resize", () =>
-		positionUpdateRef.current?.("resize"),
+		updatePosition("resize"),
 	);
 	useEventListener(
 		editor ? viewportRef : null,
 		"scroll",
-		() => positionUpdateRef.current?.("scroll"),
+		() => updatePosition("scroll"),
 		{ passive: true },
 	);
+
+	const showPopover = Boolean(
+		editor &&
+			(machineState.mode === "creating" ||
+				(machineState.mode !== "hidden" &&
+					(activeLink || machineState.pendingCreation))),
+	);
+	useResizeObserver(showPopover ? popoverRef : null, () =>
+		updatePosition("layout"),
+	);
+
+	const attachPopover = (popover: HTMLDivElement | null) => {
+		if (!popover) return;
+		popoverRef.current = popover;
+		positionUpdateRef.current = updatePosition;
+		updatePosition("layout");
+		return () => {
+			popoverRef.current = null;
+			positionUpdateRef.current = null;
+			positionRequestIdRef.current++;
+		};
+	};
+
+	const attachPreviewButton = (button: HTMLDivElement | null) => {
+		if (!button || pendingPreviewReveal.current?.key !== machineState.activeKey)
+			return;
+		pendingPreviewReveal.current = null;
+		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		const animation = playPreviewRevealAnimation(button);
+		animation.addEventListener(
+			"finish",
+			() => positionUpdateRef.current?.("layout"),
+			{ once: true },
+		);
+		return () => animation.cancel();
+	};
+
+	const attachLinkInput = (input: HTMLInputElement | null) => {
+		if (!input) return;
+		inputRef.current = input;
+		queueMicrotask(() => {
+			if (inputRef.current !== input) return;
+			input.focus();
+			input.select();
+		});
+		return () => {
+			inputRef.current = null;
+		};
+	};
 
 	// ── Listen for FOCUS_LINK_POPOVER_EVENT (selection-based flow) ──
 	useEventListener("window", FOCUS_LINK_POPOVER_EVENT, () => {
@@ -913,10 +856,16 @@ export function LinkPopover({
 					const href = clipboardValue.trim();
 					if (!canAutofillLinkFromClipboard(href)) return;
 					updateLinkMark(editor, link, href);
-					selectHrefAfterAutofillRef.current = true;
 					setHrefValue(href);
 					setActiveLink({ ...link, ...linkAttrsForHref(href) });
 					dispatchMachineEvent({ type: "EXPAND_REQUESTED" });
+					// Select after the clipboard value reaches the controlled input.
+					requestAnimationFrame(() => {
+						const input = inputRef.current;
+						if (input?.value !== href) return;
+						input.focus();
+						input.select();
+					});
 				})
 				.catch(() => {});
 		});
@@ -929,45 +878,6 @@ export function LinkPopover({
 		setCreationHref("");
 		dispatchMachineEvent({ type: "CREATION_REQUESTED" });
 	});
-
-	// ── Focus input when entering creating or actions mode ──────────
-	useEffect(() => {
-		positionUpdateRef.current?.("layout");
-		if (machineState.mode !== "actions" && machineState.mode !== "creating")
-			return;
-		queueMicrotask(() => {
-			inputRef.current?.focus();
-			inputRef.current?.select();
-		});
-	}, [machineState.mode]);
-
-	// Clipboard autofill lands after the input was selected empty; reselect so a paste replaces it.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the href change is the selection signal.
-	useLayoutEffect(() => {
-		if (!selectHrefAfterAutofillRef.current) return;
-		selectHrefAfterAutofillRef.current = false;
-		inputRef.current?.focus();
-		inputRef.current?.select();
-	}, [hrefValue]);
-
-	// ── Ghost text decoration management ────────────────────────────
-	useEffect(() => {
-		if (!editor) return;
-		if (
-			machineState.mode === "creating" &&
-			creationCursorPos !== null &&
-			creationHref
-		) {
-			editor.view.dispatch(
-				editor.state.tr.setMeta(linkCreationGhostKey, {
-					pos: creationCursorPos,
-					text: creationHref,
-				}),
-			);
-		} else if (machineState.mode !== "creating") {
-			clearGhostText(editor);
-		}
-	}, [editor, machineState.mode, creationCursorPos, creationHref]);
 
 	// ── Pointer: creating mode ──────────────────────────────────────
 	useEventListener(
@@ -1219,7 +1129,7 @@ export function LinkPopover({
 
 	return (
 		<div
-			ref={popoverRef}
+			ref={attachPopover}
 			className={cn(
 				"absolute z-4 w-[250px]",
 				animatePosition &&
@@ -1235,13 +1145,22 @@ export function LinkPopover({
 					{suggestionList}
 					<div className="p-1">
 						<Input
-							ref={inputRef}
+							ref={attachLinkInput}
 							type="text"
 							value={creationHref}
 							placeholder="Paste or type a link"
 							onChange={(event) => {
-								setCreationHref(event.target.value);
+								const href = event.target.value;
+								setCreationHref(href);
 								setActiveSuggestionIndex(0);
+								if (href && creationCursorPos !== null) {
+									editor.view.dispatch(
+										editor.state.tr.setMeta(linkCreationGhostKey, {
+											pos: creationCursorPos,
+											text: href,
+										}),
+									);
+								}
 							}}
 							className="h-7 rounded-sm border-border bg-background px-2 py-1.25 text-[11px] leading-4"
 						/>
@@ -1253,7 +1172,7 @@ export function LinkPopover({
 			) : machineState.mode === "preview" ? (
 				<div className="flex justify-center">
 					<div
-						ref={previewButtonRef}
+						ref={attachPreviewButton}
 						className={cn(
 							"group flex h-7 min-w-0 overflow-hidden rounded-[var(--radius-popover)] border border-border bg-card shadow-xs",
 							styles.previewButton,
@@ -1327,7 +1246,7 @@ export function LinkPopover({
 					{suggestionList}
 					<div className="p-1">
 						<Input
-							ref={inputRef}
+							ref={attachLinkInput}
 							type="text"
 							value={hrefValue}
 							placeholder="⌫ to remove link"
