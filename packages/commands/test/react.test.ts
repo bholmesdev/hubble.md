@@ -73,11 +73,11 @@ it("shares one native listener per phase until its last command unregisters", as
 		expect(listeners(add.mock.calls)).toHaveLength(3);
 
 		await render({ ...bubble, capture: true });
-		const active = listeners(add.mock.calls).at(-1);
+		const active = listeners(add.mock.calls).pop();
 		expect(active?.capture).toBe(true);
-		expect(listeners(remove.mock.calls).at(-1)?.capture).toBe(false);
+		expect(listeners(remove.mock.calls).pop()?.capture).toBe(false);
 		await render({ ...bubble, capture: true, enabled: false });
-		expect(listeners(remove.mock.calls).at(-1)).toEqual(active);
+		expect(listeners(remove.mock.calls).pop()).toEqual(active);
 		expect(listeners(add.mock.calls)).toHaveLength(4);
 	} finally {
 		await act(() => root.unmount());
