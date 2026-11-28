@@ -10,7 +10,7 @@ import { useEventListener } from "@hubble.md/core/events";
 import type { ReviewMarkAttrs, ReviewReply } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
 import type { Mark } from "@tiptap/pm/model";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { TextSelection } from "@tiptap/pm/state";
 import { useEditorState } from "@tiptap/react";
 import {
 	type Ref,
@@ -41,6 +41,7 @@ import {
 	toReviewThread,
 	updateComment,
 } from "./reviewComments";
+import { useEditorTransaction } from "./useEditorTransaction";
 
 type AnchorRange = { from: number; to: number };
 type PopoverMode = "new" | "thread";
@@ -315,41 +316,28 @@ export function ReviewCommentPopover({
 	const commentInputRef = useRef<HTMLTextAreaElement | null>(null);
 	const anchorRange = mode === "thread" ? activeComment : newCommentRange;
 
-	const updateActiveComment = (event: {
-		transaction: Transaction;
-		appendedTransactions: Transaction[];
-	}) => {
-		if (!editor) return;
-		const nextComments = collectComments(editor);
-		setActiveComment((current) => {
-			if (!current) return null;
-			let { from, to } = current;
-			for (const transaction of [
-				event.transaction,
-				...event.appendedTransactions,
-			]) {
-				from = transaction.mapping.map(from, 1);
-				to = transaction.mapping.map(to, -1);
-			}
-			return (
-				nextComments.find(
-					(comment) =>
-						comment.id === current.id &&
-						comment.from === from &&
-						comment.to === to,
-				) ?? null
-			);
-		});
-	};
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	useEffect(() => {
-		if (!editor) return;
-		editor.on("transaction", updateActiveComment);
-		return () => {
-			editor.off("transaction", updateActiveComment);
-		};
-	}, [editor]);
+	useEditorTransaction(
+		editor,
+		({ editor, transaction, appendedTransactions }) => {
+			const nextComments = collectComments(editor);
+			setActiveComment((current) => {
+				if (!current) return null;
+				let { from, to } = current;
+				for (const change of [transaction, ...appendedTransactions]) {
+					from = change.mapping.map(from, 1);
+					to = change.mapping.map(to, -1);
+				}
+				return (
+					nextComments.find(
+						(comment) =>
+							comment.id === current.id &&
+							comment.from === from &&
+							comment.to === to,
+					) ?? null
+				);
+			});
+		},
+	);
 
 	useEffect(() => {
 		onThreadsChange?.(snapshot?.threads ?? []);

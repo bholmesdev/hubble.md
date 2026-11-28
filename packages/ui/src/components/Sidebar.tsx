@@ -44,7 +44,7 @@ import MingcutePinLine from "~icons/mingcute/pin-line";
 import MingcuteRightLine from "~icons/mingcute/right-line";
 import MingcuteSortDescendingLine from "~icons/mingcute/sort-descending-line";
 import { useResizeSeparator } from "../hooks/useResizeSeparator";
-import { isEditableEventTarget } from "../lib/dom";
+import { focusAndSelect, isEditableEventTarget } from "../lib/dom";
 import {
 	dirname,
 	fileNameFromPath,
@@ -495,6 +495,10 @@ export function Sidebar({
 }) {
 	const navRef = useRef<HTMLDivElement>(null);
 	const renameInputRef = useRef<HTMLInputElement | null>(null);
+	const attachRenameInput = (input: HTMLInputElement | null) => {
+		renameInputRef.current = input;
+		focusAndSelect(input);
+	};
 	const [openActionsPath, setOpenActionsPath] = useState<string | null>(null);
 	const [renamingItem, setRenamingItem] = useState<RenameItem | null>(null);
 	const [renameDraft, setRenameDraft] = useState("");
@@ -870,12 +874,6 @@ export function Sidebar({
 		return () => window.clearTimeout(timer);
 	}, [activeDragLabel, dropTarget, expandFolder, rows]);
 
-	useEffect(() => {
-		if (!renamingItem) return;
-		renameInputRef.current?.focus();
-		renameInputRef.current?.select();
-	}, [renamingItem]);
-
 	const updateFooterBorder = () => {
 		const navEl = navRef.current;
 		setShowFooterBorder(navEl ? shouldShowFooterDivider(navEl) : false);
@@ -1155,7 +1153,7 @@ export function Sidebar({
 										>
 											{chevron}
 											<FileRenameInput
-												ref={renameInputRef}
+												ref={attachRenameInput}
 												value={renameDraft}
 												error={renameError}
 												onChange={(value) => {

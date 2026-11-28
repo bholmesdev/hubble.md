@@ -65,6 +65,9 @@ describe("Sidebar", () => {
 		});
 
 		const input = renameInput("new-file");
+		expect(document.activeElement).toBe(input);
+		expect(input.selectionStart).toBe(0);
+		expect(input.selectionEnd).toBe(input.value.length);
 		const focusTree = vi.spyOn(sidebarTree(), "focus");
 		const frames: FrameRequestCallback[] = [];
 		vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {

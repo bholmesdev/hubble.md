@@ -5,3 +5,8 @@ export function isEditableEventTarget(target: EventTarget | null) {
 		target.closest("input, textarea, select, [contenteditable=true]"),
 	);
 }
+
+export function focusAndSelect(input: HTMLInputElement | null) {
+	input?.focus();
+	input?.select();
+}
