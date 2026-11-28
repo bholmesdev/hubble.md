@@ -271,8 +271,10 @@ describe("TabStrip", () => {
 			throw new Error("Missing rename field");
 		}
 		expect(input.value).toBe("plan");
+		expect(document.activeElement).toBe(input);
+		expect(input.selectionStart).toBe(0);
+		expect(input.selectionEnd).toBe(input.value.length);
 		act(() => {
-			input.focus();
 			Object.getOwnPropertyDescriptor(
 				HTMLInputElement.prototype,
 				"value",

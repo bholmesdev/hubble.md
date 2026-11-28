@@ -495,6 +495,11 @@ export function Sidebar({
 }) {
 	const navRef = useRef<HTMLDivElement>(null);
 	const renameInputRef = useRef<HTMLInputElement | null>(null);
+	const attachRenameInput = (input: HTMLInputElement | null) => {
+		renameInputRef.current = input;
+		input?.focus();
+		input?.select();
+	};
 	const [openActionsPath, setOpenActionsPath] = useState<string | null>(null);
 	const [renamingItem, setRenamingItem] = useState<RenameItem | null>(null);
 	const [renameDraft, setRenameDraft] = useState("");
@@ -870,12 +875,6 @@ export function Sidebar({
 		return () => window.clearTimeout(timer);
 	}, [activeDragLabel, dropTarget, expandFolder, rows]);
 
-	useEffect(() => {
-		if (!renamingItem) return;
-		renameInputRef.current?.focus();
-		renameInputRef.current?.select();
-	}, [renamingItem]);
-
 	const updateFooterBorder = () => {
 		const navEl = navRef.current;
 		setShowFooterBorder(navEl ? shouldShowFooterDivider(navEl) : false);
@@ -1155,7 +1154,7 @@ export function Sidebar({
 										>
 											{chevron}
 											<FileRenameInput
-												ref={renameInputRef}
+												ref={attachRenameInput}
 												value={renameDraft}
 												error={renameError}
 												onChange={(value) => {

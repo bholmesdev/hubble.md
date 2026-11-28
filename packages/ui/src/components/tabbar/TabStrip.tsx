@@ -4,13 +4,13 @@ import {
 	type CSSProperties,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type RefObject,
-	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
 import MingcuteAddLine from "~icons/mingcute/add-line";
 import MingcuteCloseLine from "~icons/mingcute/close-line";
+import { focusAndSelect } from "../../lib/dom";
 import { cn } from "../../lib/utils";
 import { Button } from "../../primitives/button";
 import { animateTabs } from "./animateTabs";
@@ -69,7 +69,6 @@ export function TabStrip({
 	onRename,
 }: TabStripProps) {
 	const stripRef = useRef<HTMLDivElement | null>(null);
-	const renameInputRef = useRef<HTMLInputElement | null>(null);
 	const [editingId, setEditingId] = useState<string | null>(null);
 	const [draft, setDraft] = useState("");
 	const [collapsed, setCollapsed] = useState(false);
@@ -111,12 +110,6 @@ export function TabStrip({
 		0,
 		tabs.findIndex((tab) => tab.id === activeTabId),
 	);
-
-	useEffect(() => {
-		if (!editingId) return;
-		renameInputRef.current?.focus();
-		renameInputRef.current?.select();
-	}, [editingId]);
 
 	if (editingId && !tabs.some((tab) => tab.id === editingId)) {
 		setEditingId(null);
@@ -253,7 +246,7 @@ export function TabStrip({
 										) : null}
 										{editing ? (
 											<input
-												ref={renameInputRef}
+												ref={focusAndSelect}
 												className="h-5 min-w-0 flex-1 select-text rounded-sm bg-transparent px-[min(1.25rem,20cqw)] text-xs text-foreground outline-none group-data-[selected=true]:pr-10 @min-[96px]/tab:pr-10"
 												value={draft}
 												aria-label={`Rename ${tab.label}`}
