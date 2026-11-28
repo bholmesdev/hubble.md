@@ -6,6 +6,10 @@ function nameOf(node) {
 	}
 }
 
+function isReactLiteral(node) {
+	return node.type !== "Identifier" && nameOf(node) === "react";
+}
+
 function propertyName(node, computed) {
 	if (!computed || node.type !== "Identifier") return nameOf(node);
 }
@@ -207,7 +211,7 @@ export function restrictedReactHooks({
 					}
 				},
 				ImportExpression(node) {
-					if (followNamespaces && nameOf(node.source) === "react") {
+					if (followNamespaces && isReactLiteral(node.source)) {
 						checkNamespace(node);
 					}
 				},
@@ -217,7 +221,7 @@ export function restrictedReactHooks({
 						node.callee.type === "Identifier" &&
 						node.callee.name === "require" &&
 						node.arguments.length === 1 &&
-						nameOf(node.arguments[0]) === "react" &&
+						isReactLiteral(node.arguments[0]) &&
 						isUnshadowed(node.callee)
 					) {
 						checkNamespace(node);
@@ -228,7 +232,7 @@ export function restrictedReactHooks({
 						followNamespaces &&
 						node.importKind !== "type" &&
 						node.moduleReference.type === "TSExternalModuleReference" &&
-						nameOf(node.moduleReference.expression) === "react"
+						isReactLiteral(node.moduleReference.expression)
 					) {
 						if (
 							node.parent.type === "ExportNamedDeclaration" &&
