@@ -1,7 +1,7 @@
 import { api } from "@hubble.md/sync-backend";
 import type { Doc } from "@hubble.md/sync-backend/types";
 import { ConvexHttpClient } from "convex/browser";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { saveWorkspace } from "../connection/connection";
 import { categorizeError, describeError } from "../connection/convex-error";
 
@@ -9,41 +9,32 @@ type Workspace = Doc<"workspaces">;
 
 type Props = {
 	url: string;
+	workspaces: Workspace[] | null;
+	loadError: unknown;
 	onSelected: (id: string) => void;
 	onDisconnect: () => void;
 };
 
-export function OpenWorkspaceScreen({ url, onSelected, onDisconnect }: Props) {
+export function OpenWorkspaceScreen({
+	url,
+	workspaces,
+	loadError,
+	onSelected,
+	onDisconnect,
+}: Props) {
 	const [client] = useState(() => new ConvexHttpClient(url));
-	const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const [createError, setError] = useState<string | null>(null);
+	const error =
+		createError ??
+		(loadError === undefined
+			? null
+			: describeError(categorizeError(loadError)));
 	const [name, setName] = useState("");
 	const [busy, setBusy] = useState(false);
 	const select = (id: string) => {
 		saveWorkspace(id);
 		onSelected(id);
 	};
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: select uses stable saveWorkspace + props
-	useEffect(() => {
-		let cancelled = false;
-		(async () => {
-			try {
-				const result = await client.query(api.sync.listWorkspaces, {});
-				if (cancelled) return;
-				setWorkspaces(result);
-				if (result.length === 1) {
-					select(result[0]._id);
-				}
-			} catch (err) {
-				if (cancelled) return;
-				setError(describeError(categorizeError(err)));
-			}
-		})();
-		return () => {
-			cancelled = true;
-		};
-	}, [client]);
 
 	const handleCreate = async (event: React.FormEvent) => {
 		event.preventDefault();
