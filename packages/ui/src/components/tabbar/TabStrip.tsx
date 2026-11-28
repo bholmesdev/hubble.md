@@ -4,7 +4,6 @@ import {
 	type CSSProperties,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type RefObject,
-	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -73,7 +72,7 @@ export function TabStrip({
 	const [draft, setDraft] = useState("");
 	const [collapsed, setCollapsed] = useState(false);
 	const collapsedRef = useRef(false);
-	const previousCollapsed = useRef(false);
+	const stopAnimation = useRef<(() => void) | null>(null);
 	const tabCount = tabs.length;
 	const tabDrag = useTabDrag(
 		tabs.map((tab) => tab.id),
@@ -82,11 +81,29 @@ export function TabStrip({
 		onReorder,
 	);
 
+	const attachStrip = (strip: HTMLDivElement | null) => {
+		if (!strip) return;
+		stripRef.current = strip;
+		return () => {
+			stopAnimation.current?.();
+			stopAnimation.current = null;
+			stripRef.current = null;
+		};
+	};
+
 	const updateCollapsed = (next: boolean) => {
 		if (next === collapsedRef.current) return;
 		collapsedRef.current = next;
 		// Let the caller move focus before the tabs become inert.
 		onCollapsedChange?.(next);
+
+		// Reset any in-flight transforms before reading the next path. Hiding
+		// the strip keeps its geometry, so this can run at the resize threshold.
+		stopAnimation.current?.();
+		const strip = stripRef.current;
+		const target = collapseTargetRef?.current;
+		stopAnimation.current =
+			strip && target ? animateTabs(strip, target, next) : null;
 		setCollapsed(next);
 	};
 	const canCollapse = Boolean(onCollapsedChange) && tabCount > 0;
@@ -96,15 +113,6 @@ export function TabStrip({
 		(strip) => strip.getBoundingClientRect().width / tabCount < 48,
 		(next) => updateCollapsed(next ?? false),
 	);
-
-	useLayoutEffect(() => {
-		const changed = previousCollapsed.current !== collapsed;
-		previousCollapsed.current = collapsed;
-		const strip = stripRef.current;
-		const target = collapseTargetRef?.current;
-		if (!changed || !strip || !target) return;
-		return animateTabs(strip, target, collapsed);
-	}, [collapsed, collapseTargetRef]);
 
 	const anchor = Math.max(
 		0,
@@ -178,7 +186,7 @@ export function TabStrip({
 					}}
 				>
 					<div
-						ref={stripRef}
+						ref={attachStrip}
 						role="tablist"
 						aria-label="Open notes"
 						aria-hidden={collapsed || undefined}
