@@ -1,123 +1,90 @@
 import {
+	autoUpdate,
 	computePosition,
 	flip,
 	offset,
 	shift,
 	size,
-	type VirtualElement,
 } from "@floating-ui/dom";
 import type { Editor } from "@tiptap/core";
-import { type RefObject, useEffect } from "react";
+import type { RefObject } from "react";
+import { editorFloatingReference } from "./editorFloatingReference";
 
-type MenuPosition = {
-	x: number;
-	y: number;
-};
-
-function updateCommandMenuPosition({
+export function mountCommandMenu({
 	editor,
-	viewport,
-	floatingEl,
-	pos,
-	setPosition,
-}: {
-	editor: Editor;
-	viewport: HTMLDivElement;
-	floatingEl: HTMLDivElement;
-	pos: number;
-	setPosition: (position: MenuPosition) => void;
-}) {
-	const reference: VirtualElement = {
-		contextElement: viewport,
-		getBoundingClientRect() {
-			const coords = editor.view.coordsAtPos(pos);
-			return {
-				x: coords.left,
-				y: coords.top,
-				left: coords.left,
-				top: coords.top,
-				right: coords.right,
-				bottom: coords.bottom,
-				width: coords.right - coords.left,
-				height: coords.bottom - coords.top,
-				toJSON() {
-					return this;
-				},
-			};
-		},
-	};
-
-	return computePosition(reference, floatingEl, {
-		strategy: "absolute",
-		placement: "bottom-start",
-		middleware: [
-			offset(6),
-			flip({
-				boundary: viewport,
-				fallbackPlacements: ["top-start", "bottom-end", "top-end"],
-				padding: 8,
-			}),
-			shift({
-				boundary: viewport,
-				padding: 8,
-				crossAxis: true,
-			}),
-			size({
-				boundary: viewport,
-				padding: 8,
-				apply({ availableHeight, elements }) {
-					elements.floating.style.setProperty(
-						"--command-menu-height",
-						`${Math.max(0, availableHeight)}px`,
-					);
-				},
-			}),
-		],
-	}).then(({ x, y }) => {
-		setPosition({ x, y });
-	});
-}
-
-export function useCommandMenuPosition({
-	editor,
-	floatingRef,
+	menu,
+	menuRef,
 	pos,
 	setPosition,
 	viewportRef,
 }: {
 	editor: Editor | null;
-	floatingRef: RefObject<HTMLDivElement | null>;
+	menu: HTMLDivElement | null;
+	menuRef: RefObject<HTMLDivElement | null>;
 	pos: number | null;
-	setPosition: (position: MenuPosition) => void;
+	setPosition: (position: { x: number; y: number }) => void;
 	viewportRef: RefObject<HTMLDivElement | null>;
 }) {
-	useEffect(() => {
-		if (!editor || pos === null) return;
-		const viewport = viewportRef.current;
-		const floatingEl = floatingRef.current;
-		if (!viewport || !floatingEl) return;
+	if (!menu) return;
+	menuRef.current = menu;
+	const viewport = viewportRef.current;
+	const stop =
+		editor && viewport && pos !== null
+			? watchCommandMenu(editor, viewport, menu, pos, setPosition)
+			: undefined;
+	return () => {
+		stop?.();
+		menuRef.current = null;
+	};
+}
 
-		const update = () => {
-			void updateCommandMenuPosition({
-				editor,
-				viewport,
-				floatingEl,
-				pos,
-				setPosition,
-			});
-		};
+function watchCommandMenu(
+	editor: Editor,
+	viewport: HTMLDivElement,
+	menu: HTMLDivElement,
+	pos: number,
+	setPosition: (position: { x: number; y: number }) => void,
+) {
+	const reference = editorFloatingReference(editor, viewport, () => ({
+		from: pos,
+	}));
+	let latest = 0;
+	const stop = autoUpdate(reference, menu, () => {
+		// The editor may already have removed the anchor before React closes the menu.
+		const request = ++latest;
+		if (editor.isDestroyed || pos > editor.state.doc.content.size) return;
 
-		update();
-		viewport.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
-		const observer = new ResizeObserver(update);
-		observer.observe(viewport);
-		observer.observe(floatingEl);
+		void computePosition(reference, menu, {
+			strategy: "absolute",
+			placement: "bottom-start",
+			middleware: [
+				offset(6),
+				flip({
+					boundary: viewport,
+					fallbackPlacements: ["top-start", "bottom-end", "top-end"],
+					padding: 8,
+				}),
+				shift({ boundary: viewport, padding: 8, crossAxis: true }),
+				size({
+					boundary: viewport,
+					padding: 8,
+					apply({ availableHeight }) {
+						if (request === latest) {
+							menu.style.setProperty(
+								"--command-menu-height",
+								`${Math.max(0, availableHeight)}px`,
+							);
+						}
+					},
+				}),
+			],
+		}).then(({ x, y }) => {
+			if (request === latest) setPosition({ x, y });
+		});
+	});
 
-		return () => {
-			viewport.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
-			observer.disconnect();
-		};
-	}, [editor, floatingRef, pos, setPosition, viewportRef]);
+	return () => {
+		latest++;
+		stop();
+	};
 }

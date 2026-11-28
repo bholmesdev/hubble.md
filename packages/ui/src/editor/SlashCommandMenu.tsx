@@ -23,7 +23,7 @@ import MingcuteTable2Line from "~icons/mingcute/table-2-line";
 import MingcuteTextLine from "~icons/mingcute/text-line";
 import { formatCommandShortcut } from "../lib/shortcut";
 import { cn } from "../lib/utils";
-import { useCommandMenuPosition } from "./commandMenuPosition";
+import { mountCommandMenu } from "./commandMenuPosition";
 import {
 	applySlashCommand,
 	findSlashToken,
@@ -207,13 +207,16 @@ export function SlashCommandMenu({
 	});
 	useEventListener(editor ? "window" : null, "resize", update);
 
-	useCommandMenuPosition({
-		editor,
-		floatingRef: menuRef,
-		pos: token?.from ?? null,
-		setPosition,
-		viewportRef,
-	});
+	const anchor = token?.from ?? null;
+	const attachMenu = (menu: HTMLDivElement | null) =>
+		mountCommandMenu({
+			editor,
+			menu,
+			menuRef,
+			pos: anchor,
+			setPosition,
+			viewportRef,
+		});
 
 	useEffect(() => {
 		menuRef.current
@@ -268,7 +271,7 @@ export function SlashCommandMenu({
 
 	return (
 		<div
-			ref={menuRef}
+			ref={attachMenu}
 			className="absolute z-4 w-[250px] max-h-[var(--command-menu-height)] max-w-[calc(100%-1rem)] overflow-hidden rounded-[var(--radius-popover)] border border-border bg-popover text-popover-foreground shadow-overlay"
 			style={{
 				insetInlineStart: `${position?.x ?? 0}px`,
