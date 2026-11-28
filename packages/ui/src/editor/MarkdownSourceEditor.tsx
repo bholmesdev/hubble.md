@@ -2,7 +2,6 @@ import type { Editor } from "@tiptap/core";
 import Document from "@tiptap/extension-document";
 import { EditorContent, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect } from "react";
 import { HubbleCodeBlock } from "./CodeBlockExtension";
 import { replaceEditorContent } from "./replaceEditorContent";
 import { useEditorDocument } from "./useEditorDocument";
@@ -43,7 +42,8 @@ export function MarkdownSourceEditor({
 		onScrollContainerChange?.(node);
 	};
 
-	const { editor } = useEditorDocument({
+	const { editor, attachDocument } = useEditorDocument({
+		autofocus: autoFocus ? "end" : false,
 		textDirection: "ltr",
 		extensions: [
 			SourceDocument,
@@ -85,14 +85,10 @@ export function MarkdownSourceEditor({
 		},
 	});
 
-	useEffect(() => {
-		if (!editor || !autoFocus) return;
-		editor.commands.focus("end");
-	}, [editor, autoFocus]);
-
 	return (
 		<div
 			className="relative flex h-full min-h-0 flex-col"
+			ref={attachDocument}
 			data-hubble-editor
 			data-hubble-source-editor
 		>

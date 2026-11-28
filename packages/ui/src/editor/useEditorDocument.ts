@@ -1,7 +1,7 @@
 import { resetEditorHistory } from "@hubble.md/editor";
 import type { Editor, EditorEvents, EditorOptions } from "@tiptap/core";
 import { useEditor } from "@tiptap/react";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import {
 	flushPendingSave,
 	type PendingSave,
@@ -46,18 +46,18 @@ export function useEditorDocument({
 	...options
 }: EditorDocumentOptions) {
 	const pathRef = useRef(path);
+	const editorRootRef = useRef<HTMLDivElement | null>(null);
 	const latestText = useRef(initialLocalText);
 	const lastUndoableUpdate = useRef(undoableUpdate);
 	const pendingSave = useRef<PendingSave | null>(null);
-	const historyOwner = useRef<{ editor: Editor; documentId: string } | null>(
-		null,
-	);
-	const saveOwner = documentId ?? path;
-
-	// Parent layout work can edit before passive effects synchronize the document.
-	useLayoutEffect(() => {
-		pathRef.current = path;
-	}, [path]);
+	const committedDocument = useRef<{
+		editor: Editor | null;
+		owner: string;
+		documentId: string | undefined;
+		text: string;
+		undoableUpdate: string | undefined;
+	} | null>(null);
+	const owner = documentId ?? path;
 
 	function publishEdit(text: string) {
 		const path = pathRef.current;
@@ -83,36 +83,53 @@ export function useEditorDocument({
 			}),
 	});
 
-	const applyExternalUpdate = useEffectEvent(applyUpdate);
-	useEffect(() => {
-		if (!editor) {
-			historyOwner.current = null;
-			return;
-		}
-		const undoable = Boolean(
-			undoableUpdate && lastUndoableUpdate.current !== undoableUpdate,
-		);
-		lastUndoableUpdate.current = undoableUpdate;
-		if (text !== latestText.current) {
-			latestText.current = applyExternalUpdate(editor, text, undoable);
+	const attachDocument = (node: HTMLDivElement | null) => {
+		if (!node) return;
+		editorRootRef.current = node;
+		pathRef.current = path;
+
+		const previous = committedDocument.current;
+		committedDocument.current = {
+			editor,
+			owner,
+			documentId,
+			text,
+			undoableUpdate,
+		};
+		if (previous && previous.owner !== owner) {
+			// Let commit-time editor work enqueue edits for the new owner first.
+			queueMicrotask(() => flushPendingSave(pendingSave));
 		}
 		if (
-			documentId !== undefined &&
-			(historyOwner.current?.editor !== editor ||
-				historyOwner.current.documentId !== documentId)
+			editor &&
+			(previous?.editor !== editor ||
+				previous.documentId !== documentId ||
+				previous.text !== text ||
+				previous.undoableUpdate !== undoableUpdate)
 		) {
-			historyOwner.current = { editor, documentId };
-			resetEditorHistory(editor);
+			const undoable = Boolean(
+				undoableUpdate && lastUndoableUpdate.current !== undoableUpdate,
+			);
+			lastUndoableUpdate.current = undoableUpdate;
+			if (text !== latestText.current) {
+				latestText.current = applyUpdate(editor, text, undoable);
+			}
+			if (
+				documentId !== undefined &&
+				(previous?.editor !== editor || previous.documentId !== documentId)
+			) {
+				resetEditorHistory(editor);
+			}
 		}
-	}, [editor, documentId, text, undoableUpdate]);
 
-	useEffect(() => {
 		return () => {
-			// The queued edit retains its path even if the component now shows another file.
-			void saveOwner;
-			flushPendingSave(pendingSave);
+			editorRootRef.current = null;
+			queueMicrotask(() => {
+				// This ref reattaches when the mounted surface receives a document.
+				if (!editorRootRef.current) flushPendingSave(pendingSave);
+			});
 		};
-	}, [saveOwner]);
+	};
 
-	return { editor, publishEdit };
+	return { editor, publishEdit, editorRootRef, attachDocument };
 }

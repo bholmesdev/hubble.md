@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { Editor } from "@tiptap/core";
-import { act, type ReactNode, useLayoutEffect } from "react";
+import { act, Component, type ReactNode } from "react";
 // @ts-expect-error This package does not ship @types/react-dom; the test only
 // needs createRoot's render/unmount surface.
 import { createRoot } from "react-dom/client";
@@ -264,20 +264,31 @@ async function renderSourceEditor(
 	});
 }
 
-function EditAfterChildLayout({
-	children,
-	editText,
-	getEditor,
-}: {
+class EditAfterChildLayout extends Component<{
 	children: ReactNode;
 	editText: string | null;
 	getEditor: () => Editor;
-}) {
-	useLayoutEffect(() => {
-		if (editText === null) return;
-		changeEditorText(getEditor(), editText);
-	}, [editText, getEditor]);
-	return children;
+}> {
+	componentDidMount() {
+		this.edit();
+	}
+
+	componentDidUpdate(previous: typeof this.props) {
+		if (
+			previous.editText !== this.props.editText ||
+			previous.getEditor !== this.props.getEditor
+		)
+			this.edit();
+	}
+
+	edit() {
+		const { editText, getEditor } = this.props;
+		if (editText !== null) changeEditorText(getEditor(), editText);
+	}
+
+	render() {
+		return this.props.children;
+	}
 }
 
 function captureEditorCreation() {
