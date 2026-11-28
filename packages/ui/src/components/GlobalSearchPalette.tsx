@@ -2,7 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useEventListener } from "@hubble.md/core/events";
 import { Command } from "cmdk";
 import { keymatch } from "keymatch";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import MingcuteCornerDownLeftLine from "~icons/mingcute/corner-down-left-line";
 import MingcuteFileLine from "~icons/mingcute/file-line";
 import MingcuteSearch2Line from "~icons/mingcute/search-2-line";
@@ -124,19 +124,16 @@ function useContentResults(
 		setPreviousOpen(open);
 		setResponse(null);
 	}
-	const searchRef = useRef(searchContents);
-
-	useLayoutEffect(() => {
-		searchRef.current = searchContents;
-	}, [searchContents]);
+	const runSearch = useEffectEvent((searchQuery: string) =>
+		searchContents(searchQuery),
+	);
 
 	useEffect(() => {
 		if (!enabled) return;
 
 		let cancelled = false;
 		const timer = setTimeout(() => {
-			searchRef
-				.current(query)
+			runSearch(query)
 				.then((next) => {
 					if (cancelled) return;
 					setResponse({ result: next });

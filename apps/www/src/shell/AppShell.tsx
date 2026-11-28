@@ -2,7 +2,7 @@ import { createConvexSubscriber } from "@hubble.md/convex-client";
 import { withMarkdownExtension } from "@hubble.md/editor";
 import { AppShellFrame } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { saveWorkspace } from "../connection/connection";
 import {
 	applyRemoteChange,
@@ -60,6 +60,10 @@ async function onRemoteFilesChanged() {
 	applyRemoteChange(viewer.currentPath, current.content, current.contentHash);
 }
 
+function focusNewNoteInput(input: HTMLInputElement | null) {
+	input?.focus();
+}
+
 export function AppShell({
 	url,
 	workspaceId,
@@ -73,7 +77,6 @@ export function AppShell({
 	const workspace = useStoreValue(workspaceStore);
 	const [newNoteName, setNewNoteName] = useState<string | null>(null);
 	const [newNoteSubmitted, setNewNoteSubmitted] = useState(false);
-	const newNoteInputRef = useRef<HTMLInputElement>(null);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: snapshot reloads only when workspace identity changes; file route changes load below
 	useEffect(() => {
@@ -126,12 +129,6 @@ export function AppShell({
 			void subscriber.close();
 		};
 	}, [url, workspace.snapshot]);
-
-	useEffect(() => {
-		if (newNoteName !== null) {
-			requestAnimationFrame(() => newNoteInputRef.current?.focus());
-		}
-	}, [newNoteName]);
 
 	const newNotePath = normalizeNotePath(newNoteName ?? "");
 	const newNoteConflict = workspace.files.some(
@@ -199,7 +196,7 @@ export function AppShell({
 				>
 					<div className="mx-auto flex max-w-3xl items-center gap-2">
 						<input
-							ref={newNoteInputRef}
+							ref={focusNewNoteInput}
 							type="text"
 							required
 							value={newNoteName}
