@@ -53,18 +53,20 @@ function readTestBootstrap(): Connection | null {
 const connectionStore = store<Connection | null>(initialConnection());
 
 function createAppRouter() {
+	const route = watchWorkspaceRoute((workspaceId) => {
+		saveWorkspace(workspaceId);
+		setSelectedWorkspace(workspaceId);
+	});
 	const router = createBrowserRouter([
 		{
-			element: <AppRoutes />,
+			element: <AppRoutes onReloadWorkspace={route.reload} />,
 			children: [
 				{ index: true, element: <HomeRoute /> },
 				{
-					id: "workspace",
 					path: "/w/:workspaceId",
 					element: <WorkspaceRoute />,
 				},
 				{
-					id: "workspace-file",
 					path: "/w/:workspaceId/f/*",
 					element: <WorkspaceRoute />,
 				},
@@ -72,11 +74,6 @@ function createAppRouter() {
 			],
 		},
 	]);
-	const route = watchWorkspaceRoute((workspaceId) => {
-		saveWorkspace(workspaceId);
-		setSelectedWorkspace(workspaceId);
-	});
-
 	function syncWorkspaceRoute() {
 		const { workspaceId, "*": filePath } =
 			router.state.matches.at(-1)?.params ?? {};
@@ -98,7 +95,7 @@ function createAppRouter() {
 		route.dispose();
 		router.dispose();
 	});
-	return { router, reloadWorkspace: route.reload };
+	return router;
 }
 
 type RouteContext = {
@@ -116,7 +113,7 @@ function setSelectedWorkspace(workspaceId: string) {
 	);
 }
 
-function AppRoutes() {
+function AppRoutes({ onReloadWorkspace }: { onReloadWorkspace: () => void }) {
 	const connection = useStoreValue(connectionStore);
 	const navigate = useNavigate();
 	const location = useLocation();
@@ -134,7 +131,7 @@ function AppRoutes() {
 			connectionStore.set(null);
 			void navigate("/", { replace: true });
 		},
-		onReloadWorkspace: appRouter.reloadWorkspace,
+		onReloadWorkspace,
 	};
 
 	return <Outlet context={context} />;

@@ -6,6 +6,6 @@ import "./index.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
 	<React.StrictMode>
-		<RouterProvider router={appRouter.router} />
+		<RouterProvider router={appRouter} />
 	</React.StrictMode>,
 );

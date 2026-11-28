@@ -46,7 +46,6 @@ function openWorkspace(
 	const session = new AbortController();
 	let fileRequest: AbortController | undefined;
 	let selectedPath = initialPath;
-	let subscribed = false;
 	let stopWatching: (() => void) | undefined;
 
 	function loadSelection() {
@@ -73,10 +72,7 @@ function openWorkspace(
 			session.signal,
 		);
 		if (!loaded || session.signal.aborted) return;
-		if (!subscribed) {
-			stopWatching = watchRemoteChanges(url, id, session.signal);
-			subscribed = true;
-		}
+		stopWatching ??= watchRemoteChanges(url, id, session.signal);
 		onLoaded(id);
 		loadSelection();
 	}
@@ -89,7 +85,7 @@ function openWorkspace(
 		select(path: string | null) {
 			if (selectedPath === path) return;
 			selectedPath = path;
-			if (subscribed) loadSelection();
+			if (stopWatching) loadSelection();
 		},
 		reload,
 		close() {
