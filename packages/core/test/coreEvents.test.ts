@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
-import { useWindowCommands } from "@hubble.md/core/commands";
-import { useEventListener } from "@hubble.md/core/events";
 import { getCommandBindings, setCommandBindings } from "@hubble.md/editor";
-import { act } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { useWindowCommands } from "../src/commands.js";
+import { useEventListener } from "../src/events.js";
 
 it("dispatches in capture with the latest handler and detaches when the target changes", async () => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -30,12 +30,18 @@ it("dispatches in capture with the latest handler and detaches when the target c
 		target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
 
 	try {
-		await act(() => root.render(<Listener target={first} label="old" />));
-		await act(() => root.render(<Listener target={first} label="current" />));
+		await act(() =>
+			root.render(createElement(Listener, { target: first, label: "old" })),
+		);
+		await act(() =>
+			root.render(createElement(Listener, { target: first, label: "current" })),
+		);
 		press(child);
 		expect(calls.splice(0)).toEqual(["current", "child"]);
 
-		await act(() => root.render(<Listener target={second} label="second" />));
+		await act(() =>
+			root.render(createElement(Listener, { target: second, label: "second" })),
+		);
 		press(child);
 		press(second);
 		expect(calls.splice(0)).toEqual(["child", "second"]);
@@ -80,12 +86,12 @@ it("gives an overlapping named shortcut to the closest enabled scope regardless 
 	}
 
 	function Shortcuts({ dialog, editor }: { dialog: boolean; editor: boolean }) {
-		return (
-			<>
-				<Shortcut scope="app" />
-				<Shortcut scope="editor" active={editor} />
-				<Shortcut scope="dialog" active={dialog} />
-			</>
+		return createElement(
+			Fragment,
+			null,
+			createElement(Shortcut, { scope: "app" }),
+			createElement(Shortcut, { scope: "editor", active: editor }),
+			createElement(Shortcut, { scope: "dialog", active: dialog }),
 		);
 	}
 
@@ -96,11 +102,17 @@ it("gives an overlapping named shortcut to the closest enabled scope regardless 
 	};
 
 	try {
-		await act(() => root.render(<Shortcuts dialog editor />));
+		await act(() =>
+			root.render(createElement(Shortcuts, { dialog: true, editor: true })),
+		);
 		press();
-		await act(() => root.render(<Shortcuts dialog={false} editor />));
+		await act(() =>
+			root.render(createElement(Shortcuts, { dialog: false, editor: true })),
+		);
 		press();
-		await act(() => root.render(<Shortcuts dialog={false} editor={false} />));
+		await act(() =>
+			root.render(createElement(Shortcuts, { dialog: false, editor: false })),
+		);
 		press();
 		expect(calls).toEqual(["dialog", "editor", "app"]);
 	} finally {
