@@ -26,7 +26,7 @@ type ResizeSeparatorOptions<TElement extends HTMLElement> = {
 	getPointerValue: (context: ResizePointerContext<TElement>) => number | null;
 	onResizeStart?: () => void;
 	onResizeEnd?: () => void;
-	onCommit?: () => void;
+	onCommit?: (value: number) => void;
 	targetRef?: RefObject<HTMLElement | null>;
 };
 
@@ -54,27 +54,32 @@ export function useResizeSeparator<
 	onCommit,
 	targetRef,
 }: ResizeSeparatorOptions<TElement>) {
-	const pointerIdRef = useRef<number | null>(null);
-	const startRectRef = useRef<DOMRect | null>(null);
+	const drag = useRef<{
+		pointerId: number;
+		startRect: DOMRect | null;
+		value: number;
+	} | null>(null);
 	const [isResizing, setIsResizing] = useState(false);
 
 	const maxValue = resolveValue(max);
 	const orientation: ResizeOrientation =
 		axis === "col" ? "vertical" : "horizontal";
 
-	function commit(nextValue: number) {
-		onChange(clamp(nextValue, min, resolveValue(max)));
+	function resize(nextValue: number) {
+		const clamped = clamp(nextValue, min, resolveValue(max));
+		onChange(clamped);
+		return clamped;
 	}
 
 	function finishResize(event: ReactPointerEvent<TElement>) {
-		const pointerId = pointerIdRef.current;
-		if (pointerId !== event.pointerId) return;
-		if (event.currentTarget.hasPointerCapture(pointerId)) {
-			event.currentTarget.releasePointerCapture(pointerId);
+		const current = drag.current;
+		if (current?.pointerId !== event.pointerId) return;
+		if (event.currentTarget.hasPointerCapture(current.pointerId)) {
+			event.currentTarget.releasePointerCapture(current.pointerId);
 		}
-		pointerIdRef.current = null;
+		drag.current = null;
 		setIsResizing(false);
-		onCommit?.();
+		onCommit?.(current.value);
 		onResizeEnd?.();
 	}
 
@@ -98,28 +103,28 @@ export function useResizeSeparator<
 		}
 		if (nextValue === null) return;
 		event.preventDefault();
-		commit(nextValue);
-		onCommit?.();
+		const clamped = resize(nextValue);
+		onCommit?.(clamped);
 	}
 
 	function onPointerDown(event: ReactPointerEvent<TElement>) {
 		event.preventDefault();
-		pointerIdRef.current = event.pointerId;
-		startRectRef.current = targetRef?.current?.getBoundingClientRect() ?? null;
+		drag.current = {
+			pointerId: event.pointerId,
+			startRect: targetRef?.current?.getBoundingClientRect() ?? null,
+			value,
+		};
 		event.currentTarget.setPointerCapture(event.pointerId);
 		setIsResizing(true);
 		onResizeStart?.();
 	}
 
 	function onPointerMove(event: ReactPointerEvent<TElement>) {
-		if (pointerIdRef.current !== event.pointerId) return;
+		const current = drag.current;
+		if (current?.pointerId !== event.pointerId) return;
 		event.preventDefault();
-		const nextValue = getPointerValue({
-			event,
-			startRect: startRectRef.current,
-		});
-		if (nextValue === null) return;
-		commit(nextValue);
+		const nextValue = getPointerValue({ event, startRect: current.startRect });
+		if (nextValue !== null) current.value = resize(nextValue);
 	}
 
 	return {
