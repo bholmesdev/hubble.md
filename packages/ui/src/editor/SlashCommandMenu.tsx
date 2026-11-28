@@ -1,11 +1,12 @@
 import type { CommandId } from "@hubble.md/commands";
 import { useCommandBindings } from "@hubble.md/commands/react";
-import { useEventListener } from "@hubble.md/core/events";
+import { useEventListener, useSubscription } from "@hubble.md/core/events";
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
 import {
 	type ComponentType,
 	type RefObject,
+	useCallback,
 	useEffect,
 	useRef,
 	useState,
@@ -162,51 +163,53 @@ export function SlashCommandMenu({
 		? selectedKind
 		: visibleCommands[0]?.kind;
 
-	useEffect(() => {
-		if (!editor) return;
-		const viewport = viewportRef.current;
-
+	const update = () => {
 		// The query lives in ProseMirror text, not in the cmdk input. Recompute
 		// the token and anchor whenever the editor may have moved.
-		const update = () => {
-			const nextToken = findSlashToken(editor);
-			if (!nextToken) {
-				suppressedFromRef.current = null;
-				positionedFromRef.current = null;
-				setToken(null);
-				setPosition(null);
-				return;
-			}
-			if (suppressedFromRef.current === nextToken.from) {
-				positionedFromRef.current = null;
-				setToken(null);
-				setPosition(null);
-				return;
-			}
-			if (positionedFromRef.current !== nextToken.from) {
-				positionedFromRef.current = nextToken.from;
-				setPosition(null);
-			}
-			setToken(nextToken);
-		};
+		if (!editor) return;
+		const nextToken = findSlashToken(editor);
+		if (!nextToken) {
+			suppressedFromRef.current = null;
+			positionedFromRef.current = null;
+			setToken(null);
+			setPosition(null);
+			return;
+		}
+		if (suppressedFromRef.current === nextToken.from) {
+			positionedFromRef.current = null;
+			setToken(null);
+			setPosition(null);
+			return;
+		}
+		if (positionedFromRef.current !== nextToken.from) {
+			positionedFromRef.current = nextToken.from;
+			setPosition(null);
+		}
+		setToken(nextToken);
+	};
 
-		update();
-		editor.on("transaction", update);
-		editor.on("selectionUpdate", update);
-		editor.on("focus", update);
-		editor.on("blur", update);
-		viewport?.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
-
-		return () => {
-			editor.off("transaction", update);
-			editor.off("selectionUpdate", update);
-			editor.off("focus", update);
-			editor.off("blur", update);
-			viewport?.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
-		};
-	}, [editor, viewportRef]);
+	const subscribeToEditor = useCallback(
+		(update: () => void) => {
+			if (!editor) return () => {};
+			update();
+			editor.on("transaction", update);
+			editor.on("selectionUpdate", update);
+			editor.on("focus", update);
+			editor.on("blur", update);
+			return () => {
+				editor.off("transaction", update);
+				editor.off("selectionUpdate", update);
+				editor.off("focus", update);
+				editor.off("blur", update);
+			};
+		},
+		[editor],
+	);
+	useSubscription(editor ? subscribeToEditor : null, update);
+	useEventListener(editor ? viewportRef : null, "scroll", update, {
+		passive: true,
+	});
+	useEventListener(editor ? "window" : null, "resize", update);
 
 	useCommandMenuPosition({
 		editor,

@@ -7,6 +7,7 @@ import {
 	isAssignedShortcut,
 	useWindowCommands,
 } from "@hubble.md/commands/react";
+import { useSubscription } from "@hubble.md/core/events";
 import { wikiDisplayNameForTarget } from "@hubble.md/editor";
 import {
 	Button,
@@ -664,87 +665,82 @@ function App() {
 		};
 	}, []);
 
-	useEffect(() => {
-		const unlisten = desktopApi.onOpenFile((path) => {
-			void loadPath(path);
+	useSubscription(desktopApi.onOpenFile, (path) => void loadPath(path));
+	useSubscription(desktopApi.onUndoDelete, () => {
+		void undoDelete().then((undone) => {
+			if (!undone) runEditCommand("undo");
 		});
-		return () => {
-			unlisten();
-		};
-	}, []);
+	});
+	useSubscription(desktopApi.onMenuEdit, runEditCommand);
+	useSubscription(desktopApi.onMenuZoom, runZoomCommand);
+	useSubscription(
+		desktopApi.onMenuCreateMarkdownFile,
+		() => void createNewFile(),
+	);
+	useSubscription(
+		desktopApi.onMenuCreateHtmlFile,
+		() => void createHtmlFile(focusedCreationFolder),
+	);
+	useSubscription(
+		desktopApi.onMenuCreateDiagramFile,
+		() => void createDiagramFile(focusedCreationFolder),
+	);
+	useSubscription(desktopApi.onMenuOpenFile, () => void openFilePicker());
+	useSubscription(
+		desktopApi.onMenuCreateWorkspace,
+		() => void createWorkspaceWithSidebar(),
+	);
+	useSubscription(
+		desktopApi.onMenuOpenFolder,
+		() => void openWorkspaceWithSidebar(),
+	);
+	useSubscription(desktopApi.onMenuOpenSettings, () => setSettingsOpen(true));
+	useSubscription(desktopApi.onMenuOpenChangelog, () => {
+		changeSettingsOpen(false);
+		void openChangelog();
+	});
+	useSubscription(
+		desktopApi.onMenuInstallHubbleSkills,
+		() => void installHubbleSkills(),
+	);
+	useSubscription(desktopApi.onMenuCopyAsMarkdown, () =>
+		setCopyAsMarkdownRequest((request) => request + 1),
+	);
+	useSubscription(desktopApi.onMenuShowWorkspaceSwitcher, () =>
+		setWorkspaceSwitcherOpen(true),
+	);
+	useSubscription(desktopApi.onMenuGoToFile, () => openSearch());
+	useSubscription(desktopApi.onMenuNewTab, () => openNewTabPage());
+	useSubscription(desktopApi.onMenuSyncWorkspace, () => void refreshFiles());
+	useSubscription(desktopApi.onMenuToggleTerminal, () => toggleTerminal());
+	useSubscription(desktopApi.onMenuGoBack, () => void goBack());
+	useSubscription(desktopApi.onMenuGoForward, () => void goForward());
+	useSubscription(desktopApi.onMenuCloseTab, () => void closeActiveTab());
+	useSubscription(
+		desktopApi.onMenuReopenClosedTab,
+		() => void reopenClosedTab(),
+	);
+	useSubscription(desktopApi.onMenuNextTab, () => void activateAdjacentTab(1));
+	useSubscription(
+		desktopApi.onMenuPreviousTab,
+		() => void activateAdjacentTab(-1),
+	);
+	useSubscription(desktopApi.onMenuExpandAllFolders, () =>
+		setAllSidebarFoldersExpanded(true),
+	);
+	useSubscription(desktopApi.onMenuCollapseAllFolders, () =>
+		setAllSidebarFoldersExpanded(false),
+	);
+	useSubscription(desktopApi.onMenuToggleSourceMode, () => {
+		const current = viewerStore.get();
+		if (!current.currentPath || !supportsSourceToggle(current.currentPath)) {
+			return;
+		}
+		setViewerMode(current.viewMode === "source" ? "rich" : "source");
+	});
 
-	useEffect(() => {
-		const disposers = [
-			desktopApi.onUndoDelete(() => {
-				void undoDelete().then((undone) => {
-					if (!undone) runEditCommand("undo");
-				});
-			}),
-			desktopApi.onMenuEdit(runEditCommand),
-			desktopApi.onMenuZoom(runZoomCommand),
-			desktopApi.onMenuCreateMarkdownFile(() => void createNewFile()),
-			desktopApi.onMenuCreateHtmlFile(
-				() => void createHtmlFile(focusedCreationFolder),
-			),
-			desktopApi.onMenuCreateDiagramFile(
-				() => void createDiagramFile(focusedCreationFolder),
-			),
-			desktopApi.onMenuOpenFile(() => void openFilePicker()),
-			desktopApi.onMenuCreateWorkspace(() => void createWorkspaceWithSidebar()),
-			desktopApi.onMenuOpenFolder(() => void openWorkspaceWithSidebar()),
-			desktopApi.onMenuOpenSettings(() => setSettingsOpen(true)),
-			desktopApi.onMenuOpenChangelog(() => {
-				changeSettingsOpen(false);
-				void openChangelog();
-			}),
-			desktopApi.onMenuInstallHubbleSkills(() => void installHubbleSkills()),
-			desktopApi.onMenuCopyAsMarkdown(() =>
-				setCopyAsMarkdownRequest((request) => request + 1),
-			),
-			desktopApi.onMenuShowWorkspaceSwitcher(() =>
-				setWorkspaceSwitcherOpen(true),
-			),
-			desktopApi.onMenuGoToFile(() => openSearch()),
-			desktopApi.onMenuNewTab(() => openNewTabPage()),
-			desktopApi.onMenuSyncWorkspace(() => void refreshFiles()),
-			desktopApi.onMenuToggleTerminal(() => toggleTerminal()),
-			desktopApi.onMenuGoBack(() => void goBack()),
-			desktopApi.onMenuGoForward(() => void goForward()),
-			desktopApi.onMenuCloseTab(() => void closeActiveTab()),
-			desktopApi.onMenuReopenClosedTab(() => void reopenClosedTab()),
-			desktopApi.onMenuNextTab(() => void activateAdjacentTab(1)),
-			desktopApi.onMenuPreviousTab(() => void activateAdjacentTab(-1)),
-			desktopApi.onMenuExpandAllFolders(() =>
-				setAllSidebarFoldersExpanded(true),
-			),
-			desktopApi.onMenuCollapseAllFolders(() =>
-				setAllSidebarFoldersExpanded(false),
-			),
-			desktopApi.onMenuToggleSourceMode(() => {
-				const current = viewerStore.get();
-				if (
-					!current.currentPath ||
-					!supportsSourceToggle(current.currentPath)
-				) {
-					return;
-				}
-				setViewerMode(current.viewMode === "source" ? "rich" : "source");
-			}),
-		];
-		return () => {
-			for (const dispose of disposers) dispose();
-		};
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	}, [openSearch, createNewFile, focusedCreationFolder, changeSettingsOpen]);
-
-	useEffect(() => {
-		// Window focus can fire in bursts when switching apps, so debounce the
-		// sidebar refresh and keep the editor interactive while it runs.
-		const dispose = desktopApi.onWindowFocus(() => refreshFilesDebounced());
-		return () => {
-			dispose();
-		};
-	}, []);
+	// Window focus can fire in bursts when switching apps.
+	useSubscription(desktopApi.onWindowFocus, refreshFilesDebounced);
 
 	useEffect(() => {
 		if (!workspacePath) return;

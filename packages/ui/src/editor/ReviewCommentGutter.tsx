@@ -25,17 +25,14 @@ export function useLayoutChange(
 	viewportRef: RefObject<HTMLDivElement | null>,
 	onChange: () => void,
 ) {
+	useEventListener(viewportRef, "scroll", onChange, { passive: true });
+	useEventListener("window", "resize", onChange);
 	useEffect(() => {
 		const viewport = viewportRef.current;
-		viewport?.addEventListener("scroll", onChange, { passive: true });
-		window.addEventListener("resize", onChange);
-		const observer = viewport ? new ResizeObserver(onChange) : null;
-		if (viewport) observer?.observe(viewport);
-		return () => {
-			viewport?.removeEventListener("scroll", onChange);
-			window.removeEventListener("resize", onChange);
-			observer?.disconnect();
-		};
+		if (!viewport) return;
+		const observer = new ResizeObserver(onChange);
+		observer.observe(viewport);
+		return () => observer.disconnect();
 	}, [onChange, viewportRef]);
 }
 

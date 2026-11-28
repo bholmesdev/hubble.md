@@ -3,7 +3,7 @@ import type {
 	MouseEvent as ReactMouseEvent,
 	PointerEvent as ReactPointerEvent,
 } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 type Drag = {
 	id: string;
@@ -11,13 +11,13 @@ type Drag = {
 	to: number;
 	offset: number;
 	width: number;
+	order: string;
 };
 type Session = Drag & {
 	pointerId: number;
 	startX: number;
 	button: HTMLButtonElement;
 	moved: boolean;
-	order: string;
 };
 
 /** Preview with transforms so dragging never changes persisted tab order before release. */
@@ -29,31 +29,36 @@ export function useTabDrag(
 ) {
 	const session = useRef<Session | null>(null);
 	const suppressClick = useRef(false);
-	const [drag, setDrag] = useState<Drag | null>(null);
+	const [preview, setPreview] = useState<Drag | null>(null);
 	const order = ids.join("\0");
+	const canDrag = !disabled && Boolean(onReorder);
+	const drag = canDrag && preview?.order === order ? preview : null;
 
 	const cancel = useCallback(() => {
 		const current = session.current;
 		session.current = null;
-		setDrag(null);
+		setPreview(null);
 		if (current?.moved) suppressClick.current = true;
 		if (current?.button.hasPointerCapture(current.pointerId)) {
 			current.button.releasePointerCapture(current.pointerId);
 		}
 	}, []);
 
-	useEffect(() => {
-		if (session.current && (disabled || session.current.order !== order))
-			cancel();
-	}, [cancel, order, disabled]);
+	const bindTab = useCallback(
+		(button: HTMLButtonElement | null) => {
+			if (!button || !canDrag) return;
+			return () => {
+				const current = session.current;
+				if (current?.button === button && current.order === order) cancel();
+			};
+		},
+		[cancel, canDrag, order],
+	);
 
 	useEventListener("window", "blur", cancel);
 
-	useEffect(() => cancel, [cancel]);
-
 	function start(event: ReactPointerEvent<HTMLButtonElement>, id: string) {
-		if (disabled || !onReorder || event.button !== 0 || !event.isPrimary)
-			return;
+		if (!canDrag || event.button !== 0 || !event.isPrimary) return;
 		suppressClick.current = false;
 		const from = ids.indexOf(id);
 		const width =
@@ -75,9 +80,15 @@ export function useTabDrag(
 		event.currentTarget.setPointerCapture(event.pointerId);
 	}
 
-	function move(event: ReactPointerEvent) {
+	function activeSession(pointerId: number) {
 		const current = session.current;
-		if (!current || current.pointerId !== event.pointerId) return;
+		if (canDrag && current?.pointerId === pointerId && current.order === order)
+			return current;
+	}
+
+	function move(event: ReactPointerEvent) {
+		const current = activeSession(event.pointerId);
+		if (!current) return;
 		const distance = event.clientX - current.startX;
 		if (!current.moved && Math.abs(distance) < 4) return;
 		current.moved = true;
@@ -92,19 +103,20 @@ export function useTabDrag(
 				current.from + Math.round(current.offset / current.width),
 			),
 		);
-		setDrag({
+		setPreview({
 			id: current.id,
 			from: current.from,
 			to: current.to,
 			offset: current.offset,
 			width: current.width,
+			order: current.order,
 		});
 		event.preventDefault();
 	}
 
 	function finish(event: ReactPointerEvent) {
-		const current = session.current;
-		if (!current || current.pointerId !== event.pointerId) return;
+		const current = activeSession(event.pointerId);
+		if (!current) return;
 		cancel();
 		if (current.moved) {
 			if (current.to !== current.from) onReorder?.(current.id, current.to);
@@ -127,5 +139,5 @@ export function useTabDrag(
 		event.stopPropagation();
 	}
 
-	return { drag, start, move, finish, cancel, offset, click };
+	return { drag, bindTab, start, move, finish, cancel, offset, click };
 }

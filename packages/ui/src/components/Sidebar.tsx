@@ -876,6 +876,13 @@ export function Sidebar({
 		renameInputRef.current?.select();
 	}, [renamingItem]);
 
+	const updateFooterBorder = () => {
+		const navEl = navRef.current;
+		setShowFooterBorder(navEl ? shouldShowFooterDivider(navEl) : false);
+	};
+	useEventListener(navRef, "scroll", updateFooterBorder, { passive: true });
+	useEventListener("window", "resize", updateFooterBorder);
+
 	useEffect(() => {
 		const navEl = navRef.current;
 		if (!navEl) {
@@ -887,17 +894,11 @@ export function Sidebar({
 		};
 		update();
 		const observer = new MutationObserver(() => update());
-		navEl.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
 		observer.observe(navEl, {
 			childList: true,
 			subtree: true,
 		});
-		return () => {
-			navEl.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
-			observer.disconnect();
-		};
+		return () => observer.disconnect();
 	}, []);
 
 	const resetRename = () => {
