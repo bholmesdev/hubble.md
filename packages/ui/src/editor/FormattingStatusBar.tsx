@@ -1,5 +1,7 @@
+import { useEventListener } from "@hubble.md/core/events";
 import { getCaretFormattingState } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
+import { useEditorState } from "@tiptap/react";
 import { useEffect, useState } from "react";
 import MingcuteBoldLine from "~icons/mingcute/bold-line";
 import MingcuteEarth2Line from "~icons/mingcute/earth-2-line";
@@ -8,6 +10,7 @@ import MingcuteLinkLine from "~icons/mingcute/link-line";
 import MingcuteStrikethroughLine from "~icons/mingcute/strikethrough-line";
 import { shouldShowFooterDivider } from "../lib/scrollOverflow";
 import { Button } from "../primitives/button";
+import { useEditorTransaction } from "./useEditorTransaction";
 
 type CountMode = "words" | "chars";
 
@@ -15,12 +18,6 @@ type CountState = {
 	wordCount: number;
 	charCount: number;
 	isSelectionCount: boolean;
-};
-
-type PaletteState = CountState & {
-	activeMarkNames: string[];
-	canEscapeBoundary: boolean;
-	showDashedDivider: boolean;
 };
 
 export type SpellcheckStatus = {
@@ -38,71 +35,29 @@ export function FormattingStatusBar({
 	spellcheckStatus?: SpellcheckStatus | null;
 }) {
 	const [countMode, setCountMode] = useState<CountMode>("words");
-	const [paletteState, setPaletteState] = useState<PaletteState>({
-		wordCount: 0,
-		charCount: 0,
-		isSelectionCount: false,
-		activeMarkNames: [],
-		canEscapeBoundary: false,
-		showDashedDivider: false,
+	const paletteState = useEditorState({
+		editor,
+		selector: () => (editor ? getFormattingStatus(editor) : null),
 	});
+	const [showDashedDivider, setShowDashedDivider] = useState(false);
 
+	const measureDivider = () => {
+		setShowDashedDivider(measureFooterDivider(editor, scrollContainer));
+	};
+	useEditorTransaction(editor, measureDivider);
+	useEventListener(editor ? "window" : null, "scroll", measureDivider, {
+		capture: true,
+	});
+	useEventListener(editor ? "window" : null, "resize", measureDivider);
 	useEffect(() => {
-		if (!editor) return;
-		const resolvedScrollContainer =
-			scrollContainer ??
-			(editor.view.dom.closest(".editorViewport") as HTMLDivElement | null) ??
-			null;
-
-		const update = () => {
-			const counts = getFormattingStatusCounts(editor);
-			const { state } = editor;
-			const showDashedDivider = shouldShowFooterDivider(
-				resolvedScrollContainer,
-			);
-			if (!editor.isFocused || !state.selection.empty) {
-				setPaletteState({
-					...counts,
-					activeMarkNames: [],
-					canEscapeBoundary: false,
-					showDashedDivider,
-				});
-				return;
-			}
-
-			const caretState = getCaretFormattingState(state);
-			setPaletteState({
-				...counts,
-				activeMarkNames: caretState.activeMarkNames,
-				canEscapeBoundary: caretState.canEscapeBoundary,
-				showDashedDivider,
-			});
-		};
-
-		update();
-		requestAnimationFrame(update);
-		editor.on("selectionUpdate", update);
-		editor.on("transaction", update);
-		editor.on("focus", update);
-		editor.on("blur", update);
-		resolvedScrollContainer?.addEventListener("scroll", update, {
-			passive: true,
+		const frame = window.requestAnimationFrame(() => {
+			setShowDashedDivider(measureFooterDivider(editor, scrollContainer));
 		});
-		window.addEventListener("scroll", update, true);
-		window.addEventListener("resize", update);
-
-		return () => {
-			editor.off("selectionUpdate", update);
-			editor.off("transaction", update);
-			editor.off("focus", update);
-			editor.off("blur", update);
-			resolvedScrollContainer?.removeEventListener("scroll", update);
-			window.removeEventListener("scroll", update, true);
-			window.removeEventListener("resize", update);
-		};
+		return () => window.cancelAnimationFrame(frame);
 	}, [editor, scrollContainer]);
-	if (!editor) return null;
-	const dividerClass = paletteState.showDashedDivider
+
+	if (!paletteState) return null;
+	const dividerClass = showDashedDivider
 		? "[border-block-start:1px_dashed_var(--border)]"
 		: "border-transparent";
 
@@ -147,6 +102,31 @@ export function FormattingStatusBar({
 			</div>
 		</div>
 	);
+}
+
+function measureFooterDivider(
+	editor: Editor | null,
+	scrollContainer: HTMLDivElement | null,
+) {
+	const viewport =
+		scrollContainer ??
+		(editor && !editor.isDestroyed
+			? editor.view.dom.closest(".editorViewport")
+			: null);
+	return shouldShowFooterDivider(viewport);
+}
+
+function getFormattingStatus(editor: Editor) {
+	const counts = getFormattingStatusCounts(editor);
+	const caret =
+		editor.isFocused && editor.state.selection.empty
+			? getCaretFormattingState(editor.state)
+			: null;
+	return {
+		...counts,
+		activeMarkNames: caret?.activeMarkNames ?? [],
+		canEscapeBoundary: caret?.canEscapeBoundary ?? false,
+	};
 }
 
 function getFormattingStatusCounts(editor: Editor): CountState {
