@@ -1,4 +1,5 @@
 import { useEventListener } from "@hubble.md/core/events";
+import { useResizeObserver } from "@hubble.md/core/layout";
 import type { Editor } from "@tiptap/core";
 import { type RefObject, useRef, useState } from "react";
 import { cn } from "../lib/utils";
@@ -114,6 +115,11 @@ export function VirtualCursor({
 		passive: true,
 	});
 	useEventListener(editor ? "window" : null, "resize", refreshCursor);
+	useResizeObserver(editor ? containerRef : null, refreshCursor);
+	useResizeObserver(
+		editor && viewportRef !== containerRef ? viewportRef : null,
+		refreshCursor,
+	);
 
 	const attachCursor = (cursor: HTMLSpanElement | null) => {
 		if (!cursor) return;
