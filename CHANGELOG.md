@@ -15,10 +15,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Fixed
 
-- Show an unavailable message when an image cannot be loaded in the web editor. [#362](https://github.com/bholmesdev/hubble.md/pull/362)
 - Search results stay in sync as you change the query. [#354](https://github.com/bholmesdev/hubble.md/pull/354)
 - Add undo history support to frontmatter properties. [#350](https://github.com/bholmesdev/hubble.md/pull/350)
 - Selected Inbox previews and folder labels are easier to read in dark mode. [#352](https://github.com/bholmesdev/hubble.md/pull/352)
+- Show an unavailable message when an image cannot be loaded in the web editor. [#362](https://github.com/bholmesdev/hubble.md/pull/362)
 
 ## [0.3.5] - 2026-11-25
 
