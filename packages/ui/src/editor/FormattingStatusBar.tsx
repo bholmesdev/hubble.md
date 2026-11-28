@@ -2,7 +2,7 @@ import { useEventListener } from "@hubble.md/core/events";
 import { getCaretFormattingState } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import MingcuteBoldLine from "~icons/mingcute/bold-line";
 import MingcuteEarth2Line from "~icons/mingcute/earth-2-line";
 import MingcuteItalicLine from "~icons/mingcute/italic-line";
@@ -49,12 +49,11 @@ export function FormattingStatusBar({
 		capture: true,
 	});
 	useEventListener(editor ? "window" : null, "resize", measureDivider);
-	useEffect(() => {
-		const frame = window.requestAnimationFrame(() => {
-			setShowDashedDivider(measureFooterDivider(editor, scrollContainer));
-		});
+	const attachStatusBar = (bar: HTMLDivElement | null) => {
+		if (!bar) return;
+		const frame = window.requestAnimationFrame(measureDivider);
 		return () => window.cancelAnimationFrame(frame);
-	}, [editor, scrollContainer]);
+	};
 
 	if (!paletteState) return null;
 	const dividerClass = showDashedDivider
@@ -63,6 +62,7 @@ export function FormattingStatusBar({
 
 	return (
 		<div
+			ref={attachStatusBar}
 			className={`z-3 flex h-8 items-center justify-between bg-background/95 px-2 text-[12px] backdrop-blur-[2px] ${dividerClass}`}
 		>
 			<div className="flex items-center gap-1">
