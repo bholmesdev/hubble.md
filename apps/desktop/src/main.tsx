@@ -5,13 +5,13 @@ import { Toaster } from "./components/Toaster";
 import { preloadDiagrams } from "./editor/lazyDiagram";
 import { initThemePreference } from "./store/actions";
 import { refreshChatConnection } from "./store/chatConnection";
-import { watchOpenWorkspace } from "./store/workspaceWatch";
+import { startDesktopRuntime } from "./store/desktopRuntime";
 import "./components/toast.css";
 import "./index.css";
 
 initThemePreference();
-const stopWatchingWorkspace = watchOpenWorkspace();
-import.meta.hot?.dispose(stopWatchingWorkspace);
+const stopDesktopRuntime = startDesktopRuntime();
+import.meta.hot?.dispose(stopDesktopRuntime);
 void refreshChatConnection();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
