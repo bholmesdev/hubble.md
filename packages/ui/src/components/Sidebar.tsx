@@ -44,7 +44,7 @@ import MingcutePinLine from "~icons/mingcute/pin-line";
 import MingcuteRightLine from "~icons/mingcute/right-line";
 import MingcuteSortDescendingLine from "~icons/mingcute/sort-descending-line";
 import { useResizeSeparator } from "../hooks/useResizeSeparator";
-import { focusAndSelect, isEditableEventTarget } from "../lib/dom";
+import { isEditableEventTarget } from "../lib/dom";
 import {
 	dirname,
 	fileNameFromPath,
@@ -497,7 +497,8 @@ export function Sidebar({
 	const renameInputRef = useRef<HTMLInputElement | null>(null);
 	const attachRenameInput = (input: HTMLInputElement | null) => {
 		renameInputRef.current = input;
-		focusAndSelect(input);
+		input?.focus();
+		input?.select();
 	};
 	const [openActionsPath, setOpenActionsPath] = useState<string | null>(null);
 	const [renamingItem, setRenamingItem] = useState<RenameItem | null>(null);
