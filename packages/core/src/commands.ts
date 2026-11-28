@@ -1,6 +1,6 @@
 import { type CommandId, getCommandBinding } from "@hubble.md/editor";
 import { keymatch } from "keymatch";
-import { useEffect, useEffectEvent } from "react";
+import { useEventListener } from "./events.js";
 
 type KeyCommand = (
 	| { command: CommandId }
@@ -8,23 +8,30 @@ type KeyCommand = (
 	| { key: string }
 ) & {
 	enabled: () => boolean;
-	run: () => void;
+	run: (event: KeyboardEvent) => void;
 };
 
-export function useWindowCommands(commands: readonly KeyCommand[]) {
-	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-		for (const command of commands) {
-			if (!matches(event, command) || !command.enabled()) continue;
-			event.preventDefault();
-			command.run();
-			break;
-		}
-	});
-
-	useEffect(() => {
-		const handleKeyDown = (event: KeyboardEvent) => onKeyDown(event);
-		return subscribe(window, handleKeyDown);
-	}, []);
+export function useWindowCommands(
+	commands: readonly KeyCommand[],
+	{
+		capture = false,
+		enabled = true,
+	}: { capture?: boolean; enabled?: boolean } = {},
+) {
+	useEventListener(
+		enabled ? "window" : null,
+		"keydown",
+		(event) => {
+			if (event.defaultPrevented) return;
+			for (const command of commands) {
+				if (!matches(event, command) || !command.enabled()) continue;
+				event.preventDefault();
+				command.run(event);
+				break;
+			}
+		},
+		{ capture },
+	);
 }
 
 function matches(event: KeyboardEvent, command: KeyCommand) {
@@ -34,37 +41,4 @@ function matches(event: KeyboardEvent, command: KeyCommand) {
 			? getCommandBinding(command.command)
 			: command.shortcut;
 	return binding != null && keymatch(event, binding);
-}
-
-type KeyHandler = (event: KeyboardEvent) => void;
-const windows = new WeakMap<
-	Window,
-	{
-		handlers: Set<KeyHandler>;
-		dispatch: KeyHandler;
-	}
->();
-
-function subscribe(target: Window, handler: KeyHandler) {
-	let subscription = windows.get(target);
-	if (!subscription) {
-		const handlers = new Set<KeyHandler>();
-		const dispatch = (event: KeyboardEvent) => {
-			for (const run of [...handlers]) {
-				if (event.defaultPrevented) break;
-				if (handlers.has(run)) run(event);
-			}
-		};
-		subscription = { handlers, dispatch };
-		windows.set(target, subscription);
-		target.addEventListener("keydown", dispatch);
-	}
-	const { handlers, dispatch } = subscription;
-	handlers.add(handler);
-	return () => {
-		handlers.delete(handler);
-		if (handlers.size > 0) return;
-		target.removeEventListener("keydown", dispatch);
-		windows.delete(target);
-	};
 }

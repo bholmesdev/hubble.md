@@ -1,3 +1,4 @@
+import { useEventListener } from "@hubble.md/core/events";
 import {
 	type CommandBindings,
 	type CommandId,
@@ -6,13 +7,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
 import { keymatch } from "keymatch";
-import {
-	type ComponentType,
-	type RefObject,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ComponentType, type RefObject, useRef, useState } from "react";
 import MingcuteBoldLine from "~icons/mingcute/bold-line";
 import MingcuteBorderHorizontalLine from "~icons/mingcute/border-horizontal-line";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
@@ -217,66 +212,52 @@ export function FormatCommandMenu({
 		requestAnimationFrame(() => inputRef.current?.focus());
 	};
 
-	useEffect(
-		() => {
+	useEventListener(
+		!editor ? null : "window",
+		"keydown",
+		(event: KeyboardEvent) => {
 			if (!editor) return;
-
-			const handleKeyDown = (event: KeyboardEvent) => {
-				if (open && event.key === "Escape") {
-					event.preventDefault();
-					event.stopImmediatePropagation();
-					closeMenu();
-					editor.commands.focus(undefined, { scrollIntoView: false });
-					return;
-				}
-				const binding = getCommandBinding("app.format-menu");
-				if (!binding || !keymatch(event, binding)) return;
-				if (!editor.isFocused && !open) return;
-				if (!open && editor.state.selection.empty) return;
+			if (open && event.key === "Escape") {
 				event.preventDefault();
 				event.stopImmediatePropagation();
-				if (open) {
-					closeMenu();
-					return;
-				}
-				openMenu();
-			};
-			const handlePointerDown = (event: PointerEvent) => {
-				if (!open) return;
-				const target = event.target;
-				if (!(target instanceof Node)) return;
-				if (menuRef.current?.contains(target)) return;
-				hideMenu();
-				editor.commands.clearFrozenSelection();
-			};
-
-			window.addEventListener("keydown", handleKeyDown, true);
-			window.addEventListener("pointerdown", handlePointerDown, true);
-			return () => {
-				window.removeEventListener("keydown", handleKeyDown, true);
-				window.removeEventListener("pointerdown", handlePointerDown, true);
-			};
+				closeMenu();
+				editor.commands.focus(undefined, { scrollIntoView: false });
+				return;
+			}
+			const binding = getCommandBinding("app.format-menu");
+			if (!binding || !keymatch(event, binding)) return;
+			if (!editor.isFocused && !open) return;
+			if (!open && editor.state.selection.empty) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			if (open) {
+				closeMenu();
+				return;
+			}
+			openMenu();
 		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-		[closeMenu, editor, hideMenu, open, openMenu],
+		{ capture: true },
 	);
 
-	useEffect(
-		() => {
+	useEventListener(
+		!editor ? null : "window",
+		"pointerdown",
+		(event: PointerEvent) => {
 			if (!editor) return;
-			const handleOpenRequest = () => openMenu();
-			window.addEventListener(
-				OPEN_FORMAT_COMMAND_MENU_EVENT,
-				handleOpenRequest,
-			);
-			return () =>
-				window.removeEventListener(
-					OPEN_FORMAT_COMMAND_MENU_EVENT,
-					handleOpenRequest,
-				);
+			if (!open) return;
+			const target = event.target;
+			if (!(target instanceof Node)) return;
+			if (menuRef.current?.contains(target)) return;
+			hideMenu();
+			editor.commands.clearFrozenSelection();
 		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes the render-local callback.
-		[editor, openMenu],
+		{ capture: true },
+	);
+
+	useEventListener(
+		!editor ? null : "window",
+		OPEN_FORMAT_COMMAND_MENU_EVENT,
+		() => openMenu(),
 	);
 
 	useCommandMenuPosition({

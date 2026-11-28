@@ -7,6 +7,10 @@
 		"./commands": {
 			"types": "./dist/commands.d.ts",
 			"default": "./dist/commands.js"
+		},
+		"./events": {
+			"types": "./dist/events.d.ts",
+			"default": "./dist/events.js"
 		}
 	},
 	"scripts": {

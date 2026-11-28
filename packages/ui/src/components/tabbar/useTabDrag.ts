@@ -1,3 +1,4 @@
+import { useEventListener } from "@hubble.md/core/events";
 import type {
 	MouseEvent as ReactMouseEvent,
 	PointerEvent as ReactPointerEvent,
@@ -46,13 +47,9 @@ export function useTabDrag(
 			cancel();
 	}, [cancel, order, disabled]);
 
-	useEffect(() => {
-		window.addEventListener("blur", cancel);
-		return () => {
-			window.removeEventListener("blur", cancel);
-			cancel();
-		};
-	}, [cancel]);
+	useEventListener("window", "blur", cancel);
+
+	useEffect(() => cancel, [cancel]);
 
 	function start(event: ReactPointerEvent<HTMLButtonElement>, id: string) {
 		if (disabled || !onReorder || event.button !== 0 || !event.isPrimary)

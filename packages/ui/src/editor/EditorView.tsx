@@ -1,3 +1,4 @@
+import { useEventListener } from "@hubble.md/core/events";
 import {
 	ContextMenuSpellcheckExtension,
 	combineMarkdownFrontMatter,
@@ -281,16 +282,15 @@ export function EditorView({
 		return () => clearActiveEditor(editor);
 	}, [editor]);
 
-	useEffect(() => {
-		if (!editor || !editorViewportEl) return;
-		const focusEditorEnd = (event: MouseEvent) => {
+	useEventListener(
+		!editor || !editorViewportEl ? null : editorViewportEl,
+		"mousedown",
+		(event: MouseEvent) => {
+			if (!editor || !editorViewportEl) return;
 			if (event.target !== editorViewportEl) return;
 			editor.commands.focus("end");
-		};
-		editorViewportEl.addEventListener("mousedown", focusEditorEnd);
-		return () =>
-			editorViewportEl.removeEventListener("mousedown", focusEditorEnd);
-	}, [editor, editorViewportEl]);
+		},
+	);
 
 	useEffect(() => {
 		if (!editor) return;
@@ -352,19 +352,18 @@ export function EditorView({
 		};
 	}, [documentId]);
 
-	useEffect(() => {
-		if (!onMessage) return;
-		const handleCopyMessage = (event: Event) => {
+	useEventListener(
+		!onMessage ? null : "window",
+		CODE_BLOCK_COPY_EVENT,
+		(event: Event) => {
+			if (!onMessage) return;
 			const detail = (event as CustomEvent).detail as
 				| { message?: unknown; type?: unknown }
 				| undefined;
 			if (typeof detail?.message !== "string") return;
 			onMessage(detail.message, detail.type === "error" ? "error" : "success");
-		};
-		window.addEventListener(CODE_BLOCK_COPY_EVENT, handleCopyMessage);
-		return () =>
-			window.removeEventListener(CODE_BLOCK_COPY_EVENT, handleCopyMessage);
-	}, [onMessage]);
+		},
+	);
 
 	useEffect(() => {
 		if (!editor || copyAsMarkdownRequest === 0) return;

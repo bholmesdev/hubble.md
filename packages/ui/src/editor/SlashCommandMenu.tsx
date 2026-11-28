@@ -1,3 +1,4 @@
+import { useEventListener } from "@hubble.md/core/events";
 import type { CommandId } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
@@ -220,12 +221,11 @@ export function SlashCommandMenu({
 			?.scrollIntoView({ block: "nearest" });
 	}, [activeKind]);
 
-	useEffect(() => {
-		if (!editor) return;
-
-		// Keep focus in the editor so typing continues to update the document;
-		// the menu only handles navigation and command selection keys.
-		const handleKeyDown = (event: KeyboardEvent) => {
+	useEventListener(
+		!editor ? null : editor?.view.dom,
+		"keydown",
+		(event: KeyboardEvent) => {
+			if (!editor) return;
 			if (!token) return;
 			if (event.key === "Escape") {
 				event.preventDefault();
@@ -258,12 +258,9 @@ export function SlashCommandMenu({
 				setToken(null);
 				setPosition(null);
 			}
-		};
-
-		editor.view.dom.addEventListener("keydown", handleKeyDown, true);
-		return () =>
-			editor.view.dom.removeEventListener("keydown", handleKeyDown, true);
-	}, [activeKind, editor, token, visibleCommands]);
+		},
+		{ capture: true },
+	);
 
 	if (!editor || !token || visibleCommands.length === 0) {
 		return null;

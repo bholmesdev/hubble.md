@@ -32,6 +32,9 @@ importers:
       '@floating-ui/dom':
         specifier: ^1.7.5
         version: 1.7.6
+      '@hubble.md/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@hubble.md/editor':
         specifier: workspace:*
         version: link:../../packages/editor

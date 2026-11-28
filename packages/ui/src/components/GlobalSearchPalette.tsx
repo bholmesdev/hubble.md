@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { useEventListener } from "@hubble.md/core/events";
 import { Command } from "cmdk";
 import { keymatch } from "keymatch";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -244,16 +245,11 @@ function GlobalSearchPalette({
 		}
 	}
 
-	useEffect(() => {
-		const openCommands = () => {
-			setQuery("");
-			setCommandMode(true);
-			onOpenChange(true);
-		};
-		window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, openCommands);
-		return () =>
-			window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, openCommands);
-	}, [onOpenChange]);
+	useEventListener("window", OPEN_COMMAND_PALETTE_EVENT, () => {
+		setQuery("");
+		setCommandMode(true);
+		onOpenChange(true);
+	});
 
 	const relativeByPath = new Map(
 		files.map((file) => [file.path, file.relativePath]),

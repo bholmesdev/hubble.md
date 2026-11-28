@@ -31,6 +31,7 @@
 	"dependencies": {
 		"@base-ui/react": "^1.3.0",
 		"@floating-ui/dom": "^1.7.5",
+		"@hubble.md/core": "workspace:*",
 		"@hubble.md/editor": "workspace:*",
 		"@hubble.md/runtime": "workspace:*",
 		"@hubble.md/ui": "workspace:*",

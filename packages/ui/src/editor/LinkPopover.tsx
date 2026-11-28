@@ -5,6 +5,7 @@ import {
 	shift,
 	type VirtualElement,
 } from "@floating-ui/dom";
+import { useEventListener } from "@hubble.md/core/events";
 import {
 	getActiveLinkRange,
 	getCommandBinding,
@@ -896,17 +897,11 @@ export function LinkPopover({
 		const handleTransaction = () => update("transaction");
 		const handleFocus = () => update("focus");
 		const handleBlur = () => update("blur");
-		const handleResize = () => update("resize");
-		const handleScroll = () => update("scroll");
 
 		editor.on("selectionUpdate", handleSelectionUpdate);
 		editor.on("transaction", handleTransaction);
 		editor.on("focus", handleFocus);
 		editor.on("blur", handleBlur);
-		window.addEventListener("resize", handleResize);
-		viewportRef.current?.addEventListener("scroll", handleScroll, {
-			passive: true,
-		});
 
 		return () => {
 			positionUpdateRef.current = null;
@@ -914,8 +909,6 @@ export function LinkPopover({
 			editor.off("transaction", handleTransaction);
 			editor.off("focus", handleFocus);
 			editor.off("blur", handleBlur);
-			window.removeEventListener("resize", handleResize);
-			viewportRef.current?.removeEventListener("scroll", handleScroll);
 		};
 	}, [
 		editor,
@@ -928,70 +921,48 @@ export function LinkPopover({
 		inputMode,
 	]);
 
-	// ── Listen for FOCUS_LINK_POPOVER_EVENT (selection-based flow) ──
-	useEffect(
-		() => {
-			const onFocusRequest = () => {
-				expandNextLinkSessionRef.current = true;
-				dispatchMachineEvent({ type: "EXPAND_REQUESTED" });
-				// SmartLinkExtension fires this right after dispatching a transaction
-				// that may create an empty link. Read the session after that state lands.
-				queueMicrotask(() => {
-					if (!editor) return;
-					const { link } = getLinkSession(editor);
-					if (!link || link.href) return;
-					void navigator.clipboard
-						.readText()
-						.then((clipboardValue) => {
-							const href = clipboardValue.trim();
-							if (!canAutofillLinkFromClipboard(href)) return;
-							updateLinkMark(editor, link, href);
-							selectHrefAfterAutofillRef.current = true;
-							setHrefValue(href);
-							setActiveLink({ ...link, ...linkAttrsForHref(href) });
-							dispatchMachineEvent({ type: "EXPAND_REQUESTED" });
-						})
-						.catch(() => {});
-				});
-			};
-			window.addEventListener(
-				FOCUS_LINK_POPOVER_EVENT,
-				onFocusRequest as EventListener,
-			);
-			return () => {
-				window.removeEventListener(
-					FOCUS_LINK_POPOVER_EVENT,
-					onFocusRequest as EventListener,
-				);
-			};
-		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes the render-local callback.
-		[editor, dispatchMachineEvent],
+	useEventListener(editor ? "window" : null, "resize", () =>
+		positionUpdateRef.current?.("resize"),
+	);
+	useEventListener(
+		editor ? viewportRef : null,
+		"scroll",
+		() => positionUpdateRef.current?.("scroll"),
+		{ passive: true },
 	);
 
+	// ── Listen for FOCUS_LINK_POPOVER_EVENT (selection-based flow) ──
+	useEventListener("window", FOCUS_LINK_POPOVER_EVENT, () => {
+		expandNextLinkSessionRef.current = true;
+		dispatchMachineEvent({ type: "EXPAND_REQUESTED" });
+		// SmartLinkExtension fires this right after dispatching a transaction
+		// that may create an empty link. Read the session after that state lands.
+		queueMicrotask(() => {
+			if (!editor) return;
+			const { link } = getLinkSession(editor);
+			if (!link || link.href) return;
+			void navigator.clipboard
+				.readText()
+				.then((clipboardValue) => {
+					const href = clipboardValue.trim();
+					if (!canAutofillLinkFromClipboard(href)) return;
+					updateLinkMark(editor, link, href);
+					selectHrefAfterAutofillRef.current = true;
+					setHrefValue(href);
+					setActiveLink({ ...link, ...linkAttrsForHref(href) });
+					dispatchMachineEvent({ type: "EXPAND_REQUESTED" });
+				})
+				.catch(() => {});
+		});
+	});
+
 	// ── Listen for link creation from [[ ──
-	useEffect(
-		() => {
-			const onCreationRequested = (event: Event) => {
-				const pos = (event as CustomEvent<{ pos: number }>).detail.pos;
-				setCreationCursorPos(pos);
-				setCreationHref("");
-				dispatchMachineEvent({ type: "CREATION_REQUESTED" });
-			};
-			window.addEventListener(
-				LINK_CREATION_REQUESTED_EVENT,
-				onCreationRequested,
-			);
-			return () => {
-				window.removeEventListener(
-					LINK_CREATION_REQUESTED_EVENT,
-					onCreationRequested,
-				);
-			};
-		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes the render-local callback.
-		[dispatchMachineEvent],
-	);
+	useEventListener("window", LINK_CREATION_REQUESTED_EVENT, (event: Event) => {
+		const pos = (event as CustomEvent<{ pos: number }>).detail.pos;
+		setCreationCursorPos(pos);
+		setCreationHref("");
+		dispatchMachineEvent({ type: "CREATION_REQUESTED" });
+	});
 
 	// ── Focus input when entering creating or actions mode ──────────
 	useEffect(() => {
@@ -1033,9 +1004,11 @@ export function LinkPopover({
 	}, [editor, machineState.mode, creationCursorPos, creationHref]);
 
 	// ── Pointer: creating mode ──────────────────────────────────────
-	useEffect(() => {
-		if (!editor || machineState.mode !== "creating") return;
-		const onPointerDown = (event: PointerEvent) => {
+	useEventListener(
+		!editor || machineState.mode !== "creating" ? null : "window",
+		"pointerdown",
+		(event: PointerEvent) => {
+			if (!editor || machineState.mode !== "creating") return;
 			const target = event.target;
 			if (!(target instanceof Node)) return;
 			if (popoverRef.current?.contains(target)) return;
@@ -1062,38 +1035,31 @@ export function LinkPopover({
 				dispatchMachineEvent({ type: "ESCAPE_REQUESTED" });
 				dispatchMachineEvent({ type: "LINK_SESSION_CHANGED", activeKey });
 			});
-		};
+		},
+		{ capture: true },
+	);
 
-		window.addEventListener("pointerdown", onPointerDown, true);
-		return () => window.removeEventListener("pointerdown", onPointerDown, true);
-	}, [
-		editor,
-		machineState.mode,
-		creationCursorPos,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		openCreationTitleInput,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		dispatchMachineEvent,
-	]);
-
-	useEffect(() => {
-		if (machineState.mode !== "creating" && machineState.mode !== "actions")
-			return;
-		const onKeyDown = (event: KeyboardEvent) => {
+	useEventListener(
+		machineState.mode !== "creating" && machineState.mode !== "actions"
+			? null
+			: "window",
+		"keydown",
+		(event: KeyboardEvent) => {
 			if (document.activeElement !== inputRef.current) return;
 			const binding = getCommandBinding("app.go-to-file");
 			if (!binding || !keymatch(event, binding)) return;
 			event.preventDefault();
 			event.stopPropagation();
-		};
-		window.addEventListener("keydown", onKeyDown, true);
-		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, [machineState.mode]);
+		},
+		{ capture: true },
+	);
 
 	// ── Keyboard: creating mode ─────────────────────────────────────
-	useEffect(() => {
-		if (!editor || machineState.mode !== "creating") return;
-		const onKeyDown = (event: KeyboardEvent) => {
+	useEventListener(
+		!editor || machineState.mode !== "creating" ? null : "window",
+		"keydown",
+		(event: KeyboardEvent) => {
+			if (!editor || machineState.mode !== "creating") return;
 			const isInputFocused = document.activeElement === inputRef.current;
 
 			if (
@@ -1139,31 +1105,18 @@ export function LinkPopover({
 				editor.commands.focus(undefined, { scrollIntoView: false });
 				return;
 			}
-		};
-		window.addEventListener("keydown", onKeyDown, true);
-		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, [
-		editor,
-		machineState.mode,
-		creationHref,
-		creationCursorPos,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		dispatchMachineEvent,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		openCreationTitleInput,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		applyWikiSuggestion,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		moveSuggestion,
-		wikiSuggestions,
-		boundedActiveSuggestionIndex,
-	]);
+		},
+		{ capture: true },
+	);
 
 	// ── Keyboard: existing link (preview / actions) ─────────────────
-	useEffect(() => {
-		if (!editor || !activeLink) return;
-		if (machineState.mode === "creating") return;
-		const onKeyDown = (event: KeyboardEvent) => {
+	useEventListener(
+		!editor || !activeLink || machineState.mode === "creating"
+			? null
+			: "window",
+		"keydown",
+		(event: KeyboardEvent) => {
+			if (!editor || !activeLink || machineState.mode === "creating") return;
 			const isInputFocused = document.activeElement === inputRef.current;
 			const isVisible =
 				machineState.mode !== "hidden" || machineState.pendingCreation;
@@ -1228,25 +1181,9 @@ export function LinkPopover({
 				});
 				return;
 			}
-		};
-
-		window.addEventListener("keydown", onKeyDown, true);
-		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, [
-		editor,
-		activeLink,
-		machineState.mode,
-		machineState.pendingCreation,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		dispatchMachineEvent,
-		hrefValue,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		applyWikiSuggestion,
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes this render-local callback.
-		moveSuggestion,
-		wikiSuggestions,
-		boundedActiveSuggestionIndex,
-	]);
+		},
+		{ capture: true },
+	);
 
 	const activeLinkTarget =
 		activeLink?.kind === "wiki" ? (activeLink.target ?? activeLink.href) : null;

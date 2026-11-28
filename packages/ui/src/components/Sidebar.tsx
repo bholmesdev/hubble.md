@@ -15,6 +15,7 @@ import {
 	useSensor,
 	useSensors,
 } from "@dnd-kit/core";
+import { useEventListener } from "@hubble.md/core/events";
 import { getCommandBinding } from "@hubble.md/editor";
 import { keymatch } from "keymatch";
 import {
@@ -786,19 +787,17 @@ export function Sidebar({
 	// The selection follows the open file, so a bold row is always highlighted
 	// too, however the file was opened. Returning to the editor also snaps a
 	// selection that keyboard navigation moved back to the open file.
-	useEffect(() => {
-		const selectOpenFile = () => {
-			focusItem(selectionCountRef.current > 1 ? null : activeItemRef.current);
-			setSelection((current) => snapSidebarSelection(current, highlightPath));
-		};
-		const isEditorTarget = (target: EventTarget | null) =>
-			target instanceof Element && target.closest(EDITOR_INPUT_SELECTOR);
-		const onFocusIn = (event: FocusEvent) => {
-			if (isEditorTarget(event.target)) selectOpenFile();
-		};
-		document.addEventListener("focusin", onFocusIn);
-		return () => document.removeEventListener("focusin", onFocusIn);
-	}, [focusItem, highlightPath]);
+	const selectOpenFile = () => {
+		focusItem(selectionCountRef.current > 1 ? null : activeItemRef.current);
+		setSelection((current) => snapSidebarSelection(current, highlightPath));
+	};
+
+	const isEditorTarget = (target: EventTarget | null) =>
+		target instanceof Element && target.closest(EDITOR_INPUT_SELECTOR);
+
+	useEventListener("document", "focusin", (event: FocusEvent) => {
+		if (isEditorTarget(event.target)) selectOpenFile();
+	});
 
 	// Each list remounts at its top when shown. Reveal the open file when the
 	// tree comes back, since it may have changed while another view showed.

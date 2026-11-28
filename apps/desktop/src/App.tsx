@@ -1,3 +1,4 @@
+import { useEventListener } from "@hubble.md/core/events";
 import {
 	type AppCommandId,
 	commandRegistry,
@@ -558,34 +559,30 @@ function App() {
 		setFocusedSidebarItem(null);
 	}
 
-	useEffect(() => {
-		const onKeyDown = async (event: KeyboardEvent) => {
-			if (event.defaultPrevented) return;
-			const formatBinding = getCommandBinding("app.format-menu");
-			if (formatBinding && keymatch(event, formatBinding)) {
-				const editor = getActiveEditor();
-				if (editor?.isFocused && !editor.state.selection.empty) return;
-				event.preventDefault();
-				window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT));
-				return;
-			}
-			const currentPath = focusedSidebarPath ?? viewerStore.get().currentPath;
-			// Chat targets the note open in the viewer, not the sidebar focus.
-			const viewerPath = viewerStore.get().currentPath;
-			const context = {
-				hasCurrentFile: Boolean(currentPath && !isVirtualPath(currentPath)),
-				hasEditableFile: Boolean(
-					viewerPath &&
-						!isVirtualPath(viewerPath) &&
-						isEditableFile(viewerPath),
-				),
-				hasWorkspace: Boolean(workspaceStore.get().workspacePath),
-				canGoBack: canGoBack(),
-				canGoForward: canGoForward(),
-			};
-			const handlers: Partial<
-				Record<AppCommandId, () => void | Promise<void>>
-			> = {
+	useEventListener("window", "keydown", async (event: KeyboardEvent) => {
+		if (event.defaultPrevented) return;
+		const formatBinding = getCommandBinding("app.format-menu");
+		if (formatBinding && keymatch(event, formatBinding)) {
+			const editor = getActiveEditor();
+			if (editor?.isFocused && !editor.state.selection.empty) return;
+			event.preventDefault();
+			window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT));
+			return;
+		}
+		const currentPath = focusedSidebarPath ?? viewerStore.get().currentPath;
+		// Chat targets the note open in the viewer, not the sidebar focus.
+		const viewerPath = viewerStore.get().currentPath;
+		const context = {
+			hasCurrentFile: Boolean(currentPath && !isVirtualPath(currentPath)),
+			hasEditableFile: Boolean(
+				viewerPath && !isVirtualPath(viewerPath) && isEditableFile(viewerPath),
+			),
+			hasWorkspace: Boolean(workspaceStore.get().workspacePath),
+			canGoBack: canGoBack(),
+			canGoForward: canGoForward(),
+		};
+		const handlers: Partial<Record<AppCommandId, () => void | Promise<void>>> =
+			{
 				"app.go-back": goBack,
 				"app.go-forward": goForward,
 				"app.new-file": createNewFile,
@@ -608,58 +605,54 @@ function App() {
 				"app.show-folders": () => showSidebarView("folders"),
 				"app.show-inbox": () => showSidebarView("inbox"),
 			};
-			for (const [id, handler] of Object.entries(handlers) as [
-				AppCommandId,
-				() => void | Promise<void>,
-			][]) {
-				const command = getCommand(id);
-				const binding = getCommandBinding(id);
-				if (binding && keymatch(event, binding) && command.isEnabled(context)) {
-					event.preventDefault();
-					await handler();
-					return;
-				}
-			}
-			// The palette's binding can claim Cmd-P even when unavailable here; editor commands can too.
-			if (
-				!event.repeat &&
-				keymatch(event, "CmdOrCtrl+P") &&
-				!Object.keys(commandRegistry).some((id) => {
-					const binding = resolveCommandBinding(
-						id as keyof typeof commandRegistry,
-						getCommandBindings(),
-					);
-					return binding && keymatch(event, binding);
-				})
-			) {
+		for (const [id, handler] of Object.entries(handlers) as [
+			AppCommandId,
+			() => void | Promise<void>,
+		][]) {
+			const command = getCommand(id);
+			const binding = getCommandBinding(id);
+			if (binding && keymatch(event, binding) && command.isEnabled(context)) {
 				event.preventDefault();
-				const binding = getCommandBinding("app.go-to-file");
-				toast(
-					binding
-						? `Command palette can now be opened with ${formatShortcut(binding)}`
-						: "Command palette has no shortcut",
-					{
-						id: "command-p-shortcut-hint",
-						action: {
-							label: "Modify in settings",
-							onClick: () => {
-								settingsRequestId.current += 1;
-								setSettingsTarget({
-									page: "shortcuts",
-									shortcutId: "app.go-to-file",
-									requestId: settingsRequestId.current,
-								});
-								setSettingsOpen(true);
-							},
+				await handler();
+				return;
+			}
+		}
+		// The palette's binding can claim Cmd-P even when unavailable here; editor commands can too.
+		if (
+			!event.repeat &&
+			keymatch(event, "CmdOrCtrl+P") &&
+			!Object.keys(commandRegistry).some((id) => {
+				const binding = resolveCommandBinding(
+					id as keyof typeof commandRegistry,
+					getCommandBindings(),
+				);
+				return binding && keymatch(event, binding);
+			})
+		) {
+			event.preventDefault();
+			const binding = getCommandBinding("app.go-to-file");
+			toast(
+				binding
+					? `Command palette can now be opened with ${formatShortcut(binding)}`
+					: "Command palette has no shortcut",
+				{
+					id: "command-p-shortcut-hint",
+					action: {
+						label: "Modify in settings",
+						onClick: () => {
+							settingsRequestId.current += 1;
+							setSettingsTarget({
+								page: "shortcuts",
+								shortcutId: "app.go-to-file",
+								requestId: settingsRequestId.current,
+							});
+							setSettingsOpen(true);
 						},
 					},
-				);
-			}
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	}, [openSearch, createNewFile, focusedSidebarPath]);
+				},
+			);
+		}
+	});
 
 	useEffect(() => {
 		let active = true;
