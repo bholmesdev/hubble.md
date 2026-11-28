@@ -1,12 +1,7 @@
-import {
-	computePosition,
-	flip,
-	offset,
-	shift,
-	type VirtualElement,
-} from "@floating-ui/dom";
+import { computePosition, flip, offset, shift } from "@floating-ui/dom";
 import { useWindowCommands } from "@hubble.md/commands/react";
 import { useEventListener } from "@hubble.md/core/events";
+import { useResizeObserver } from "@hubble.md/core/layout";
 import {
 	getActiveLinkRange,
 	wikiDisplayNameForTarget,
@@ -31,6 +26,7 @@ import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
 import { Input } from "../primitives/input";
 import { Separator } from "../primitives/separator";
+import { editorFloatingReference } from "./editorFloatingReference";
 import { classifyHref, linkAttrsForHref } from "./href";
 import { linkCreationGhostKey } from "./LinkCreationGhostExtension";
 import styles from "./LinkPopover.module.css";
@@ -430,25 +426,9 @@ function updateFloatingPosition(
 		bottom: 8,
 		left: mode === "preview" ? -PREVIEW_HORIZONTAL_OVERFLOW : 0,
 	};
-	const reference: VirtualElement = {
-		contextElement: viewport,
-		getBoundingClientRect() {
-			const coords = editor.view.coordsAtPos(pos);
-			return {
-				x: coords.left,
-				y: coords.top,
-				left: coords.left,
-				top: coords.top,
-				right: coords.right,
-				bottom: coords.bottom,
-				width: coords.right - coords.left,
-				height: coords.bottom - coords.top,
-				toJSON() {
-					return this;
-				},
-			};
-		},
-	};
+	const reference = editorFloatingReference(editor, viewport, () => ({
+		from: pos,
+	}));
 
 	return computePosition(reference, floatingEl, {
 		strategy: "absolute",
@@ -579,35 +559,21 @@ function PreviewLabel({ text }: { text: string }) {
 	const textRef = useRef<HTMLSpanElement | null>(null);
 	const [overflows, setOverflows] = useState(false);
 
-	const measureOverflow = () => {
-		const element = textRef.current;
-		setOverflows(
-			Boolean(element && element.scrollWidth > element.clientWidth + 1),
-		);
+	const measureOverflow = (element: Element) => {
+		setOverflows(element.scrollWidth > element.clientWidth + 1);
+	};
+	const attachLabel = (element: HTMLSpanElement | null) => {
+		textRef.current = element;
+		if (element) measureOverflow(element);
 	};
 
-	useLayoutEffect(
-		() => {
-			const element = textRef.current;
-			if (!element) {
-				setOverflows(false);
-				return;
-			}
-			measureOverflow();
-			// CSS cannot tell us whether the text is actually clipped. Measure overflow
-			// so the fade mask only appears when there is hidden text to fade out.
-			// Hover padding and reveal animation also change the available label width.
-			const observer = new ResizeObserver(measureOverflow);
-			observer.observe(element);
-			return () => observer.disconnect();
-		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes the render-local callback.
-		[measureOverflow],
-	);
+	// The fade mask is only needed when text is clipped. Hover padding and the
+	// reveal animation can change available width after the label mounts.
+	useResizeObserver(textRef, ({ target }) => measureOverflow(target));
 
 	return (
 		<span
-			ref={textRef}
+			ref={attachLabel}
 			className={cn(
 				"block min-w-0 flex-1 overflow-hidden whitespace-nowrap",
 				overflows && styles.previewText,

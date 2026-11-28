@@ -23,7 +23,7 @@ import MingcuteStrikethroughLine from "~icons/mingcute/strikethrough-line";
 import MingcuteTextLine from "~icons/mingcute/text-line";
 import { formatCommandShortcut } from "../lib/shortcut";
 import { cn } from "../lib/utils";
-import { useCommandMenuPosition } from "./commandMenuPosition";
+import { mountCommandMenu } from "./commandMenuPosition";
 import {
 	applyFormatCommand,
 	type FormatCommandKind,
@@ -257,13 +257,16 @@ export function FormatCommandMenu({
 		() => openMenu(),
 	);
 
-	useCommandMenuPosition({
-		editor,
-		floatingRef: menuRef,
-		pos: open ? (editor?.state.selection.from ?? null) : null,
-		setPosition,
-		viewportRef,
-	});
+	const anchor = open ? (editor?.state.selection.from ?? null) : null;
+	const attachMenu = (menu: HTMLDivElement | null) =>
+		mountCommandMenu({
+			editor,
+			menu,
+			menuRef,
+			pos: anchor,
+			setPosition,
+			viewportRef,
+		});
 
 	if (!editor || !open) return null;
 
@@ -274,7 +277,7 @@ export function FormatCommandMenu({
 
 	return (
 		<div
-			ref={menuRef}
+			ref={attachMenu}
 			className="absolute z-5 w-[250px] max-h-[var(--command-menu-height)] max-w-[calc(100%-1rem)] overflow-hidden rounded-[var(--radius-popover)] border border-border bg-popover text-popover-foreground shadow-overlay"
 			style={{
 				insetInlineStart: `${position?.x ?? 0}px`,
