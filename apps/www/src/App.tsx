@@ -1,18 +1,25 @@
-import { useState } from "react";
+import { store } from "@simplestack/store";
+import { useStoreValue } from "@simplestack/store/react";
 import {
-	BrowserRouter,
+	createBrowserRouter,
 	Navigate,
-	Route,
-	Routes,
+	Outlet,
 	useLocation,
 	useNavigate,
+	useOutletContext,
 	useParams,
 } from "react-router";
-import { disconnect, readConnection } from "./connection/connection";
+import {
+	disconnect,
+	readConnection,
+	saveWorkspace,
+} from "./connection/connection";
+import { useWorkspaceList } from "./connection/workspaces";
 import { ConnectScreen } from "./screens/ConnectScreen";
 import { OpenWorkspaceScreen } from "./screens/OpenWorkspaceScreen";
 import { AppShell } from "./shell/AppShell";
 import { workspaceStore } from "./store/state";
+import { watchWorkspaceRoute } from "./store/workspaceRoute";
 
 type Connection = {
 	url: string;
@@ -43,95 +50,104 @@ function readTestBootstrap(): Connection | null {
 	return { url, workspaceId };
 }
 
-export default function App() {
-	return (
-		<BrowserRouter>
-			<AppRoutes />
-		</BrowserRouter>
+const connectionStore = store<Connection | null>(initialConnection());
+
+function createAppRouter() {
+	const router = createBrowserRouter([
+		{
+			element: <AppRoutes />,
+			children: [
+				{ index: true, element: <HomeRoute /> },
+				{
+					id: "workspace",
+					path: "/w/:workspaceId",
+					element: <WorkspaceRoute />,
+				},
+				{
+					id: "workspace-file",
+					path: "/w/:workspaceId/f/*",
+					element: <WorkspaceRoute />,
+				},
+				{ path: "*", element: <Navigate to="/" replace /> },
+			],
+		},
+	]);
+	const route = watchWorkspaceRoute((workspaceId) => {
+		saveWorkspace(workspaceId);
+		setSelectedWorkspace(workspaceId);
+	});
+
+	function syncWorkspaceRoute() {
+		const { workspaceId, "*": filePath } =
+			router.state.matches.at(-1)?.params ?? {};
+		route.update(connectionStore.get()?.url, workspaceId, filePath ?? null);
+	}
+
+	const unsubscribeRouter = router.subscribe(syncWorkspaceRoute);
+	let active = true;
+	const unsubscribeUrl = connectionStore.subscribe(() => {
+		queueMicrotask(() => {
+			if (active) syncWorkspaceRoute();
+		});
+	});
+	syncWorkspaceRoute();
+	import.meta.hot?.dispose(() => {
+		active = false;
+		unsubscribeRouter();
+		unsubscribeUrl();
+		route.dispose();
+		router.dispose();
+	});
+	return { router, reloadWorkspace: route.reload };
+}
+
+type RouteContext = {
+	connection: Connection | null;
+	onConnected: (url: string) => void;
+	onDisconnect: () => void;
+	onReloadWorkspace: () => void;
+};
+
+function setSelectedWorkspace(workspaceId: string) {
+	connectionStore.set((current) =>
+		current && current.workspaceId !== workspaceId
+			? { ...current, workspaceId }
+			: current,
 	);
 }
 
 function AppRoutes() {
-	const [connection, setConnection] = useState<Connection | null>(
-		initialConnection,
-	);
+	const connection = useStoreValue(connectionStore);
 	const navigate = useNavigate();
 	const location = useLocation();
 
-	const handleDisconnect = () => {
-		disconnect();
-		setConnection(null);
-		navigate("/", { replace: true });
+	const context: RouteContext = {
+		connection,
+		onConnected: (url) => {
+			connectionStore.set({
+				url,
+				workspaceId: getWorkspaceIdFromPath(location.pathname),
+			});
+		},
+		onDisconnect: () => {
+			disconnect();
+			connectionStore.set(null);
+			void navigate("/", { replace: true });
+		},
+		onReloadWorkspace: appRouter.reloadWorkspace,
 	};
 
-	const handleConnected = (url: string) => {
-		setConnection({
-			url,
-			workspaceId: getWorkspaceIdFromPath(location.pathname),
-		});
-	};
-
-	const handleWorkspaceLoaded = (workspaceId: string) => {
-		setConnection((current) =>
-			current ? { ...current, workspaceId } : current,
-		);
-	};
-
-	return (
-		<Routes>
-			<Route
-				path="/"
-				element={
-					<HomeRoute
-						connection={connection}
-						onConnected={handleConnected}
-						onSelected={(workspaceId) => {
-							handleWorkspaceLoaded(workspaceId);
-							navigate(workspaceRoute(workspaceId));
-						}}
-						onDisconnect={handleDisconnect}
-					/>
-				}
-			/>
-			<Route
-				path="/w/:workspaceId"
-				element={
-					<WorkspaceRoute
-						connection={connection}
-						filePath={null}
-						onConnected={handleConnected}
-						onWorkspaceLoaded={handleWorkspaceLoaded}
-						onDisconnect={handleDisconnect}
-					/>
-				}
-			/>
-			<Route
-				path="/w/:workspaceId/f/*"
-				element={
-					<WorkspaceRoute
-						connection={connection}
-						onConnected={handleConnected}
-						onWorkspaceLoaded={handleWorkspaceLoaded}
-						onDisconnect={handleDisconnect}
-					/>
-				}
-			/>
-			<Route path="*" element={<Navigate to="/" replace />} />
-		</Routes>
-	);
+	return <Outlet context={context} />;
 }
 
-function HomeRoute({
-	connection,
-	onConnected,
-	onSelected,
-	onDisconnect,
-}: {
-	connection: Connection | null;
-	onConnected: (url: string) => void;
-	onSelected: (workspaceId: string) => void;
-	onDisconnect: () => void;
-}) {
+function HomeRoute() {
+	const { connection, onConnected, onDisconnect } =
+		useOutletContext<RouteContext>();
+	const navigate = useNavigate();
+	const workspaces = useWorkspaceList(
+		connection && !connection.workspaceId ? connection.url : null,
+	);
+
 	if (!connection) {
 		return <ConnectScreen onConnected={onConnected} />;
 	}
@@ -151,33 +167,29 @@ function HomeRoute({
 		);
 	}
 
+	if (workspaces.status === "ready" && workspaces.value.length === 1) {
+		return <Navigate to={workspaceRoute(workspaces.value[0]._id)} />;
+	}
+
 	return (
 		<OpenWorkspaceScreen
 			url={connection.url}
-			onSelected={onSelected}
+			workspaces={workspaces.status === "ready" ? workspaces.value : null}
+			loadError={workspaces.status === "error" ? workspaces.error : undefined}
+			onSelected={(workspaceId) => {
+				setSelectedWorkspace(workspaceId);
+				void navigate(workspaceRoute(workspaceId));
+			}}
 			onDisconnect={onDisconnect}
 		/>
 	);
 }
 
-function WorkspaceRoute({
-	connection,
-	filePath,
-	onConnected,
-	onWorkspaceLoaded,
-	onDisconnect,
-}: {
-	connection: Connection | null;
-	filePath?: string | null;
-	onConnected: (url: string) => void;
-	onWorkspaceLoaded: (workspaceId: string) => void;
-	onDisconnect: () => void;
-}) {
-	const params = useParams();
+function WorkspaceRoute() {
+	const { connection, onConnected, onDisconnect, onReloadWorkspace } =
+		useOutletContext<RouteContext>();
+	const { workspaceId } = useParams();
 	const navigate = useNavigate();
-	const workspaceId = params.workspaceId;
-	const routeFilePath =
-		filePath === undefined ? (params["*"] ?? null) : filePath;
 
 	if (!workspaceId) return <Navigate to="/" replace />;
 
@@ -189,14 +201,13 @@ function WorkspaceRoute({
 		<AppShell
 			url={connection.url}
 			workspaceId={workspaceId}
-			filePath={routeFilePath}
 			onSelectFile={(path) => {
 				navigate(workspaceFileRoute(workspaceId, path));
 			}}
 			onSwitch={(id) => {
 				navigate(workspaceRoute(id));
 			}}
-			onWorkspaceLoaded={onWorkspaceLoaded}
+			onReloadWorkspace={onReloadWorkspace}
 			onDisconnect={onDisconnect}
 		/>
 	);
@@ -217,3 +228,5 @@ function getWorkspaceIdFromPath(pathname: string): string | null {
 	const match = /^\/w\/([^/]+)/.exec(pathname);
 	return match ? decodeURIComponent(match[1]) : null;
 }
+
+export const appRouter = createAppRouter();

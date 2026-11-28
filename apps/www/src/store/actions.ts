@@ -105,7 +105,8 @@ export const loadWorkspaceSnapshot = latest(
 		{ isStale },
 		url: string,
 		workspaceId: string,
-		selectedPath: string | null = null,
+		selectedPath: string | null,
+		signal: AbortSignal,
 	): Promise<boolean> => {
 		const previousSnapshot = workspaceStore.get().snapshot;
 		if (!previousSnapshot) {
@@ -121,7 +122,7 @@ export const loadWorkspaceSnapshot = latest(
 				workspaceId,
 				selectedPath,
 			);
-			if (isStale()) return false;
+			if (signal.aborted || isStale()) return false;
 			ctx = createCtx(url, workspaceId);
 			appStore.set((state) => ({
 				workspace: {
@@ -163,7 +164,7 @@ export const loadWorkspaceSnapshot = latest(
 			}));
 			return true;
 		} catch (err) {
-			if (isStale()) return false;
+			if (signal.aborted || isStale()) return false;
 			workspaceStore.set((state) => ({
 				...state,
 				status: "error",
@@ -271,10 +272,13 @@ export async function refreshFiles(): Promise<FileEntry[]> {
 	}
 }
 
-export async function refreshAssets(): Promise<AssetEntry[]> {
+export async function refreshAssets(
+	signal?: AbortSignal,
+): Promise<AssetEntry[]> {
 	const { backend, workspaceId } = requireCtx();
 	try {
 		const remote = await backend.getAssets(workspaceId);
+		if (signal?.aborted || ctx?.backend !== backend) return [];
 		const assets = remote.map((asset) => ({
 			path: asset.path,
 			storageId: asset.storageId,
@@ -401,7 +405,7 @@ function imageExtension(file: File): string {
 const LOADING_DELAY_MS = 150;
 
 export const loadPath = latest(
-	async ({ isStale }, path: string): Promise<void> => {
+	async ({ isStale }, path: string, signal?: AbortSignal): Promise<void> => {
 		const { backend, workspaceId } = requireCtx();
 		// Snap the sidebar selection to the clicked file immediately, but keep
 		// the editor pinned to the previous file's content until the new one
@@ -409,12 +413,12 @@ export const loadPath = latest(
 		// fast loads never show a flash.
 		viewerStore.set((s) => ({ ...s, pendingPath: path, error: null }));
 		const timer = window.setTimeout(() => {
-			if (isStale()) return;
+			if (signal?.aborted || isStale() || ctx?.backend !== backend) return;
 			viewerStore.set((s) => ({ ...s, status: "loading", error: null }));
 		}, LOADING_DELAY_MS);
 		try {
 			const remote = await backend.getFiles(workspaceId);
-			if (isStale()) return;
+			if (signal?.aborted || isStale() || ctx?.backend !== backend) return;
 			const file = remote.find((f) => f.path === path);
 			if (!file) {
 				viewerStore.set((s) => ({
@@ -443,7 +447,7 @@ export const loadPath = latest(
 				},
 			}));
 		} catch (err) {
-			if (isStale()) return;
+			if (signal?.aborted || isStale() || ctx?.backend !== backend) return;
 			viewerStore.set((s) => ({
 				...s,
 				pendingPath: null,
