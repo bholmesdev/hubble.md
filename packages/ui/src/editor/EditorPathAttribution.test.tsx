@@ -313,7 +313,7 @@ it("keeps a new property draft mounted and focused while typing", async () => {
 	);
 	act(() => add?.click());
 	const input = propertyName();
-	act(() => input.focus());
+	expect(document.activeElement).toBe(input);
 	for (const value of ["t", "to", "topic"]) {
 		act(() => typeInput(input, value));
 		expect(propertyName()).toBe(input);

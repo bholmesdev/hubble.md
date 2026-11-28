@@ -83,7 +83,15 @@ export function FilePropertiesPanel({
 	onDraftChange: (state: FrontMatterState, frontMatter: string) => void;
 }) {
 	const addButtonRef = useRef<HTMLButtonElement>(null);
-	const [focusDraftId, setFocusDraftId] = useState<string | null>(null);
+	const focusDraftId = useRef<string | null>(null);
+	const focusAddedProperty = (
+		draftId: string | undefined,
+		input: HTMLInputElement,
+	) => {
+		if (focusDraftId.current !== draftId) return;
+		focusDraftId.current = null;
+		input.focus();
+	};
 	const properties = state.type === "invalid" ? [] : state.properties;
 	const committedProperties =
 		committedState.type === "invalid" ? [] : committedState.properties;
@@ -113,12 +121,7 @@ export function FilePropertiesPanel({
 								(current) => current.draftId === property.draftId,
 							)?.key ?? property.key
 						}
-						autoFocusName={property.draftId === focusDraftId}
-						onNameAutoFocused={() => {
-							if (property.draftId === focusDraftId) {
-								setFocusDraftId(null);
-							}
-						}}
+						onNameInputAttached={focusAddedProperty}
 						onChange={(next) => changeProperty(index, next)}
 						onDraftChange={(next) => {
 							changeProperty(index, next, onDraftChange);
@@ -138,7 +141,7 @@ export function FilePropertiesPanel({
 					className="grid h-7 grid-cols-[minmax(7rem,0.75fr)_2fr] items-center gap-2 text-muted-foreground text-xs hover:text-foreground"
 					onClick={() => {
 						const draftId = crypto.randomUUID();
-						setFocusDraftId(draftId);
+						focusDraftId.current = draftId;
 						emitProperties(
 							[
 								...properties,
@@ -213,16 +216,17 @@ function InvalidFrontMatter({
 function PropertyRow({
 	property,
 	committedKey,
-	autoFocusName,
-	onNameAutoFocused,
+	onNameInputAttached,
 	onChange,
 	onDraftChange,
 	onDelete,
 }: {
 	property: DraftFileProperty;
 	committedKey: string;
-	autoFocusName: boolean;
-	onNameAutoFocused: () => void;
+	onNameInputAttached: (
+		draftId: string | undefined,
+		input: HTMLInputElement,
+	) => void;
 	onChange: (property: DraftFileProperty) => void;
 	onDraftChange: (property: DraftFileProperty) => void;
 	onDelete: (options?: { focusAdd?: boolean }) => void;
@@ -230,6 +234,10 @@ function PropertyRow({
 	const type = property.typeOverride ?? property.type;
 	const rowRef = useRef<HTMLDivElement>(null);
 	const nameInputRef = useRef<HTMLInputElement>(null);
+	const attachNameInput = (input: HTMLInputElement | null) => {
+		nameInputRef.current = input;
+		if (input) onNameInputAttached(property.draftId, input);
+	};
 	const nameSelection = useRef<{
 		start: number;
 		end: number;
@@ -269,11 +277,6 @@ function PropertyRow({
 		onDelete();
 		return true;
 	};
-	useEffect(() => {
-		if (!autoFocusName) return;
-		nameInputRef.current?.focus();
-		onNameAutoFocused();
-	}, [autoFocusName, onNameAutoFocused]);
 	return (
 		<div
 			ref={rowRef}
@@ -291,7 +294,7 @@ function PropertyRow({
 					}}
 				/>
 				<Input
-					ref={nameInputRef}
+					ref={attachNameInput}
 					value={property.key}
 					placeholder="Property"
 					variant="ghost"
