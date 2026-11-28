@@ -51,6 +51,7 @@ import { type DesktopSidebarFocus, Sidebar } from "./components/Sidebar";
 import { SkippedSkillsDialog } from "./components/SkippedSkillsDialog";
 import { TelemetryConsentCallout } from "./components/TelemetrySection";
 import { TerminalPanel } from "./components/TerminalPanel";
+import { Toaster } from "./components/Toaster";
 import { SidebarCallout } from "./components/UpdatesSection";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import {
@@ -1035,6 +1036,7 @@ function App({
 										/>
 									</div>
 								)}
+							<Toaster />
 						</div>
 					</div>
 					<TerminalPanel />

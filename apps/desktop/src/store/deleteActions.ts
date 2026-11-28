@@ -380,7 +380,6 @@ export function createDeleteActions(deps: DeleteDeps) {
 			{
 				// Agent replies may outlast the human Undo window.
 				duration: source === "agent" ? Infinity : HUMAN_UNDO_MS,
-				position: source === "agent" ? "bottom-left" : undefined,
 				action: {
 					label: source === "agent" ? "Undo" : undoToastLabel(),
 					onClick: (event) => {

@@ -65,3 +65,36 @@
 	padding-inline: 0.7rem;
 	padding-block: 0.35rem;
 }
+
+/* Keep notifications inside the editor, including when Chat or Terminal is open. */
+[data-sonner-toaster].hubble-toaster {
+	position: absolute;
+	width: min(356px, calc(100% - 32px));
+	--width: 100% !important;
+	left: auto;
+	right: 16px;
+	bottom: 16px;
+}
+
+.hubble-toast[data-styled="true"] {
+	padding-inline-end: 44px;
+}
+
+[data-sonner-toast].hubble-toast [data-close-button].hubble-toast-close {
+	top: 8px;
+	left: auto;
+	right: 8px;
+	transform: none;
+	width: 24px;
+	height: 24px;
+	border: 0;
+	border-radius: var(--toast-control-radius);
+	background: transparent;
+	color: var(--toast-muted-fg);
+	box-shadow: none;
+}
+
+[data-sonner-toast].hubble-toast [data-close-button].hubble-toast-close:hover {
+	background: var(--muted);
+	color: var(--toast-fg);
+}

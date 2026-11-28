@@ -18,7 +18,8 @@ afterEach(async () => {
 it.each([
 	"human",
 	"agent",
-] as const)("keeps the correct Undo lifetime for a %s deletion", async (source) => {
+	"agent-dismiss",
+] as const)("keeps the correct Undo lifetime for %s deletion", async (source) => {
 	vi.resetModules();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	localStorage.clear();
@@ -69,7 +70,7 @@ it.each([
 	expect(api.setDeleteUndoAvailable).toHaveBeenLastCalledWith(
 		source === "human",
 	);
-	if (source === "agent") expect(undo()?.textContent).toBe("Undo");
+	if (source !== "human") expect(undo()?.textContent).toBe("Undo");
 	await act(async () => {
 		await vi.advanceTimersByTimeAsync(60_000);
 	});
@@ -79,7 +80,23 @@ it.each([
 	} else {
 		expect(api.finalizeDelete).not.toHaveBeenCalled();
 		expect(undo()).toBeDefined();
-		await act(async () => undo()?.click());
-		expect(api.restoreDelete).toHaveBeenCalledWith("delete-token");
+		if (source === "agent-dismiss") {
+			const dismiss = document.querySelector<HTMLButtonElement>(
+				'[aria-label="Dismiss notification"]',
+			);
+			expect(dismiss).not.toBeNull();
+			await act(async () => {
+				dismiss?.click();
+				await vi.advanceTimersByTimeAsync(500);
+			});
+			expect(undo()).toBeUndefined();
+			expect(api.finalizeDelete).toHaveBeenCalledExactlyOnceWith(
+				"delete-token",
+			);
+			expect(api.restoreDelete).not.toHaveBeenCalled();
+		} else {
+			await act(async () => undo()?.click());
+			expect(api.restoreDelete).toHaveBeenCalledWith("delete-token");
+		}
 	}
 });
