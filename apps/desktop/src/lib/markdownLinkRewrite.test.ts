@@ -7,6 +7,7 @@ import {
 	pathAfterMove,
 	rewriteMovedLinks,
 } from "./markdownLinkRewrite";
+import { resolveRelativeLinkPath } from "./relativeLinkPath";
 
 describe("pathAfterMove", () => {
 	it("matches descendants when moved paths use Windows separators", () => {
@@ -208,6 +209,103 @@ describe("rewriteMovedLinks realistic filenames", () => {
 	});
 });
 
+describe("rewriteMovedLinks Markdown syntax", () => {
+	it.each([
+		[
+			"[**Target**](<target (old).md> 'a title')",
+			"[**Target**](<archive/target%20%28new%29.md> 'a title')",
+		],
+		[
+			'[Target][ref]\n\n[ref]: <target (old).md> "caption"',
+			'[Target][ref]\n\n[ref]: <archive/target%20%28new%29.md> "caption"',
+		],
+		[
+			"![Target](target%20\\(old\\).md)",
+			"![Target](archive/target%20%28new%29.md)",
+		],
+	])("preserves labels, wrappers, and titles in %s", (content, expected) => {
+		expect(
+			rewriteMovedLinks({
+				content,
+				filePath: "/workspace/source.md",
+				nextPath: "/workspace/source.md",
+				workspacePath: "/workspace",
+				movedByOldPath: indexMovedFiles([
+					{
+						fromPath: "/workspace/target (old).md",
+						toPath: "/workspace/archive/target (new).md",
+					},
+				]),
+			}),
+		).toBe(expected);
+	});
+
+	it("rewrites HTML attributes once when both source and target move", () => {
+		expect(
+			rewriteMovedLinks({
+				content:
+					'<img src="target%20old.md"><a href="target%20old.md#heading">Target</a>',
+				filePath: "/workspace/source.md",
+				nextPath: "/workspace/archive/deep/source.md",
+				workspacePath: "/workspace",
+				movedByOldPath: indexMovedFiles([
+					{
+						fromPath: "/workspace/source.md",
+						toPath: "/workspace/archive/deep/source.md",
+					},
+					{
+						fromPath: "/workspace/target old.md",
+						toPath: "/workspace/new/target new.md",
+					},
+				]),
+			}),
+		).toBe(
+			'<img src="../../new/target%20new.md"><a href="../../new/target%20new.md#heading">Target</a>',
+		);
+	});
+
+	it("leaves examples in code, external URLs, and malformed URI escapes unchanged", () => {
+		const content = [
+			"`[Target](target.md)`",
+			'```md\n[Target](target.md)\n<img src="target.md">\n```',
+			"[External](https://example.com/target.md)",
+			"[Malformed](target%ZZ.md)",
+		].join("\n\n");
+		expect(
+			rewriteMovedLinks({
+				content,
+				filePath: "/workspace/source.md",
+				nextPath: "/workspace/archive/source.md",
+				workspacePath: "/workspace",
+				movedByOldPath: indexMovedFiles([
+					{
+						fromPath: "/workspace/source.md",
+						toPath: "/workspace/archive/source.md",
+					},
+					{ fromPath: "/workspace/target.md", toPath: "/workspace/renamed.md" },
+				]),
+			}),
+		).toBe(content);
+	});
+
+	it("decodes literal percent sequences only once", () => {
+		expect(
+			rewriteMovedLinks({
+				content: "[Target](target%2520old.md)",
+				filePath: "/workspace/source.md",
+				nextPath: "/workspace/source.md",
+				workspacePath: "/workspace",
+				movedByOldPath: indexMovedFiles([
+					{
+						fromPath: "/workspace/target%20old.md",
+						toPath: "/workspace/target%20new.md",
+					},
+				]),
+			}),
+		).toBe("[Target](target%2520new.md)");
+	});
+});
+
 function encodeSegment(segment: string) {
 	// Escape punctuation so arbitrary filenames cannot change Markdown syntax.
 	return encodeURIComponent(segment).replace(
@@ -236,6 +334,14 @@ function expectMarkdownTarget(
 	expect(boundary < 0 ? "" : href.slice(boundary), markdown).toBe(suffix);
 	expect(
 		path.resolve(path.dirname(source), decodeURIComponent(destination)),
+		markdown,
+	).toBe(target);
+	expect(
+		resolveRelativeLinkPath({
+			href,
+			currentFilePath: source,
+			workspacePath: "/workspace",
+		}),
 		markdown,
 	).toBe(target);
 }

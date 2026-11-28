@@ -95,6 +95,12 @@ importers:
       keymatch:
         specifier: ^1.0.5
         version: 1.0.5
+      micromark:
+        specifier: ^4.0.2
+        version: 4.0.2
+      micromark-util-decode-string:
+        specifier: ^2.0.1
+        version: 2.0.1
       node-pty:
         specifier: ^1.1.0
         version: 1.1.0
