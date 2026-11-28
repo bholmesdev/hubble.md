@@ -1,4 +1,5 @@
 import { createReadResource, useReadResource } from "@hubble.md/core/resources";
+import { withImageUploads } from "@hubble.md/editor";
 import { useStoreValue } from "@simplestack/store/react";
 import Image from "@tiptap/extension-image";
 import {
@@ -6,12 +7,11 @@ import {
 	NodeViewWrapper,
 	ReactNodeViewRenderer,
 } from "@tiptap/react";
-import { type CSSProperties, useEffect } from "react";
+import type { CSSProperties } from "react";
 import MingcuteLoading3Line from "~icons/mingcute/loading-3-line";
 import { resolveAssetDownloadUrl, uploadAssetFile } from "../store/actions";
 import { assetsStore, currentPathStore, workspaceStore } from "../store/state";
 
-const uploads = new Map<string, Promise<string>>();
 const imageUrls = createReadResource((key: string) => {
 	const [path, rawSrc] = JSON.parse(key) as [string, string];
 	return resolveAssetDownloadUrl(path, rawSrc);
@@ -46,7 +46,11 @@ export function createWebImageExtension() {
 			};
 		},
 		addNodeView() {
-			return ReactNodeViewRenderer(WebImageNodeView);
+			return withImageUploads(ReactNodeViewRenderer(WebImageNodeView), {
+				getPath: () => currentPathStore.get() ?? "",
+				upload: (path, file) => uploadAssetFile({ path, file }),
+				onError: (error) => console.error("image upload failed:", error),
+			});
 		},
 	}).configure({
 		inline: false,
@@ -54,12 +58,10 @@ export function createWebImageExtension() {
 	});
 }
 
-function WebImageNodeView({ node, selected, updateAttributes }: NodeViewProps) {
+function WebImageNodeView({ node, selected }: NodeViewProps) {
 	const rawSrc = String(node.attrs.src ?? "");
 	const uploadId =
 		typeof node.attrs.uploadId === "string" ? node.attrs.uploadId : null;
-	const uploadFile =
-		node.attrs.uploadFile instanceof File ? node.attrs.uploadFile : null;
 	const width = typeof node.attrs.width === "number" ? node.attrs.width : 640;
 	const height =
 		typeof node.attrs.height === "number" ? node.attrs.height : 360;
@@ -95,34 +97,6 @@ function WebImageNodeView({ node, selected, updateAttributes }: NodeViewProps) {
 			} satisfies CSSProperties)
 		: undefined;
 
-	useEffect(() => {
-		if (!uploadId || !uploadFile || rawSrc) return;
-		let cancelled = false;
-		void uploadOnce(uploadId, path, uploadFile)
-			.then((src) => {
-				if (cancelled) return;
-				updateAttributes({
-					src,
-					uploadId: null,
-					uploadStatus: null,
-					uploadFile: null,
-				});
-			})
-			.catch((err) => {
-				console.error("image upload failed:", err);
-				if (!cancelled) {
-					updateAttributes({
-						uploadId: null,
-						uploadStatus: "error",
-						uploadFile: null,
-					});
-				}
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [path, rawSrc, updateAttributes, uploadFile, uploadId]);
-
 	const isWaitingForResolvedSrc =
 		rawSrc.trim().length > 0 && resolvedSrc.length === 0 && !resolveFailed;
 
@@ -153,16 +127,6 @@ function WebImageNodeView({ node, selected, updateAttributes }: NodeViewProps) {
 			</div>
 		</NodeViewWrapper>
 	);
-}
-
-function uploadOnce(id: string, path: string, file: File): Promise<string> {
-	const existing = uploads.get(id);
-	if (existing) return existing;
-	const upload = uploadAssetFile({ path, file }).finally(() => {
-		uploads.delete(id);
-	});
-	uploads.set(id, upload);
-	return upload;
 }
 
 function UploadPlaceholder() {
