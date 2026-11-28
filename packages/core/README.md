@@ -1,6 +1,6 @@
-# Hubble React core
+# Hubble core
 
-This private workspace package owns shared React integrations with external systems. Feature code imports its public entry points. Changes to core APIs or their enforcement go in a dedicated pull request for code-owner review before feature work depends on them.
+This private workspace package owns shared integrations with external systems. Feature code imports its public entry points. Changes to core APIs or their enforcement go in a dedicated pull request for code-owner review before feature work depends on them.
 
 ## Commands
 

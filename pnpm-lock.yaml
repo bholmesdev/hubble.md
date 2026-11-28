@@ -337,6 +337,25 @@ importers:
         specifier: ~5.8.3
         version: 5.8.3
 
+  packages/core:
+    dependencies:
+      '@hubble.md/editor':
+        specifier: workspace:*
+        version: link:../editor
+      keymatch:
+        specifier: ^1.0.5
+        version: 1.0.5
+      react:
+        specifier: ^19.2.0
+        version: 19.2.4
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.2.14
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+
   packages/editor:
     dependencies:
       '@tiptap/core':
@@ -383,25 +402,6 @@ importers:
         specifier: ^3.2.4
         version: 3.2.4(@types/debug@4.1.12)(@types/node@25.5.0)(happy-dom@20.10.3)(jiti@2.6.1)(lightningcss@1.30.2)(msw@2.12.13(@types/node@25.5.0)(typescript@5.8.3))(yaml@2.9.0)
 
-  packages/react-core:
-    dependencies:
-      '@hubble.md/editor':
-        specifier: workspace:*
-        version: link:../editor
-      keymatch:
-        specifier: ^1.0.5
-        version: 1.0.5
-      react:
-        specifier: ^19.2.0
-        version: 19.2.4
-    devDependencies:
-      '@types/react':
-        specifier: ^19.2.0
-        version: 19.2.14
-      typescript:
-        specifier: ~5.8.3
-        version: 5.8.3
-
   packages/runtime: {}
 
   packages/sync:
@@ -446,12 +446,12 @@ importers:
       '@floating-ui/dom':
         specifier: ^1.7.5
         version: 1.7.6
+      '@hubble.md/core':
+        specifier: workspace:*
+        version: link:../core
       '@hubble.md/editor':
         specifier: workspace:*
         version: link:../editor
-      '@hubble.md/react-core':
-        specifier: workspace:*
-        version: link:../react-core
       '@tiptap/core':
         specifier: ^3.4.3
         version: 3.20.0(@tiptap/pm@3.20.0)

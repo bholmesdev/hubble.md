@@ -1,4 +1,4 @@
-/packages/react-core/ @bholmesdev
+/packages/core/ @bholmesdev
 /eslint.config.mjs @bholmesdev
 /package.json @bholmesdev
 /.github/workflows/ci.yml @bholmesdev

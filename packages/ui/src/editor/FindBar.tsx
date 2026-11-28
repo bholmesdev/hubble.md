@@ -1,9 +1,9 @@
+import { useWindowCommands } from "@hubble.md/core/commands";
 import {
 	type FindState,
 	getFindState,
 	selectFindMatch,
 } from "@hubble.md/editor";
-import { useWindowCommands } from "@hubble.md/react-core/commands";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { keymatch } from "keymatch";
