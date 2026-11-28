@@ -6,8 +6,6 @@ import {
 	type FocusEvent,
 	memo,
 	type KeyboardEvent as ReactKeyboardEvent,
-	useEffect,
-	useRef,
 	useState,
 } from "react";
 import MingcuteFolderLine from "~icons/mingcute/folder-line";
@@ -146,16 +144,6 @@ export function InboxView({
 	actions: InboxActions;
 }) {
 	const [menuPath, setMenuPath] = useState<string | null>(null);
-	const navRef = useRef<HTMLElement>(null);
-
-	// Reveal the open note when the inbox appears or another note opens,
-	// without taking focus.
-	useEffect(() => {
-		if (!currentPath) return;
-		navRef.current
-			?.querySelector('[aria-current="page"]')
-			?.scrollIntoView({ block: "nearest" });
-	}, [currentPath]);
 	// Only list files Hubble can create as notes. Mtimes are stored in seconds.
 	const notes = new Map(
 		files
@@ -186,7 +174,13 @@ export function InboxView({
 		...(pinned.length ? [{ label: "Pinned", items: pinned }] : []),
 		...groupInboxItems(recent, (note) => note.modifiedAt),
 	];
-	useLoadPreviews([...pinned, ...recent], currentPath);
+	const notesKey = [...pinned, ...recent]
+		.map((note) => `${note.modifiedAt}:${note.path}`)
+		.join("\n");
+	const attachInbox = (node: HTMLElement | null) => {
+		if (!node) return;
+		return watchInboxPreviews(notesKey);
+	};
 	const order = groups.flatMap((group) => group.items.map((note) => note.path));
 
 	// Arrow keys move through notes in list order and open each one.
@@ -215,7 +209,10 @@ export function InboxView({
 
 	if (groups.length === 0) {
 		return (
-			<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center text-xs text-muted-foreground">
+			<div
+				ref={attachInbox}
+				className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center text-xs text-muted-foreground"
+			>
 				<MingcuteInboxLine className="size-5" />
 				<p>No files in this folder yet.</p>
 			</div>
@@ -224,7 +221,7 @@ export function InboxView({
 
 	return (
 		<nav
-			ref={navRef}
+			ref={attachInbox}
 			aria-label="Recent files"
 			data-sidebar-nav
 			tabIndex={-1}
@@ -313,6 +310,7 @@ const InboxRow = memo(function InboxRow({
 		>
 			<button
 				type="button"
+				ref={isCurrent ? scrollToInboxRow : undefined}
 				data-inbox-path={path}
 				aria-current={isCurrent ? "page" : undefined}
 				onClick={(event) =>
@@ -393,67 +391,69 @@ const InboxRow = memo(function InboxRow({
 });
 
 /** Reads previews for notes that are new or changed since they were last read. */
-function useLoadPreviews(notes: InboxNote[], currentPath: string | null) {
-	const notesKey = notes
-		.map((note) => `${note.modifiedAt}:${note.path}`)
-		.join("\n");
+function watchInboxPreviews(notesKey: string) {
+	let request: AbortController | undefined;
+	const stop = currentPathStore.subscribe(() => {
+		request?.abort();
+		request = new AbortController();
+		loadInboxPreviews(notesKey, request.signal);
+	});
+	return () => {
+		stop();
+		request?.abort();
+	};
+}
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: currentPath picks up a note marked stale on leaving, which doesn't change the note list.
-	useEffect(() => {
-		let cancelled = false;
-		const current = notesKey
-			.split("\n")
-			.filter(Boolean)
-			.map((key) => {
-				const split = key.indexOf(":");
-				return {
-					modifiedAt: Number(key.slice(0, split)),
-					path: key.slice(split + 1),
-				};
-			});
-		// Drop deleted, renamed, and other workspaces' notes so the store holds
-		// one entry per listed note.
-		const paths = new Set(current.map((note) => note.path));
-		const loaded = previewsStore.get();
-		if (Object.keys(loaded).some((path) => !paths.has(path))) {
-			previewsStore.set((all) =>
-				Object.fromEntries(
-					Object.entries(all).filter(([path]) => paths.has(path)),
-				),
-			);
-		}
-		const stale = current.filter(
-			(note) => loaded[note.path]?.modifiedAt !== note.modifiedAt,
+function loadInboxPreviews(notesKey: string, signal: AbortSignal) {
+	const current = notesKey
+		.split("\n")
+		.filter(Boolean)
+		.map((key) => {
+			const split = key.indexOf(":");
+			return {
+				modifiedAt: Number(key.slice(0, split)),
+				path: key.slice(split + 1),
+			};
+		});
+	// Drop deleted, renamed, and other workspaces' notes so the store holds
+	// one entry per listed note.
+	const paths = new Set(current.map((note) => note.path));
+	const loaded = previewsStore.get();
+	if (Object.keys(loaded).some((path) => !paths.has(path))) {
+		previewsStore.set((all) =>
+			Object.fromEntries(
+				Object.entries(all).filter(([path]) => paths.has(path)),
+			),
 		);
-		void (async () => {
-			for (let start = 0; start < stale.length; start += PREVIEW_CHUNK_SIZE) {
-				const chunk = stale.slice(start, start + PREVIEW_CHUNK_SIZE);
-				let previews: Record<string, NotePreview | null>;
-				try {
-					previews = await desktopApi.readNotePreviews(
-						chunk.map((note) => note.path),
-					);
-				} catch {
-					// A failed IPC batch must not block later batches or reject unhandled.
-					previews = {};
-				}
-				if (cancelled) return;
-				previewsStore.set((all) => {
-					const next = { ...all };
-					for (const note of chunk) {
-						const preview = previews[note.path];
-						next[note.path] = preview
-							? { modifiedAt: note.modifiedAt, preview }
-							: { ...all[note.path], modifiedAt: note.modifiedAt };
-					}
-					return next;
-				});
+	}
+	const stale = current.filter(
+		(note) => loaded[note.path]?.modifiedAt !== note.modifiedAt,
+	);
+	void (async () => {
+		for (let start = 0; start < stale.length; start += PREVIEW_CHUNK_SIZE) {
+			const chunk = stale.slice(start, start + PREVIEW_CHUNK_SIZE);
+			let previews: Record<string, NotePreview | null>;
+			try {
+				previews = await desktopApi.readNotePreviews(
+					chunk.map((note) => note.path),
+				);
+			} catch {
+				// A failed IPC batch must not block later batches or reject unhandled.
+				previews = {};
 			}
-		})();
-		return () => {
-			cancelled = true;
-		};
-	}, [notesKey, currentPath]);
+			if (signal.aborted) return;
+			previewsStore.set((all) => {
+				const next = { ...all };
+				for (const note of chunk) {
+					const preview = previews[note.path];
+					next[note.path] = preview
+						? { modifiedAt: note.modifiedAt, preview }
+						: { ...all[note.path], modifiedAt: note.modifiedAt };
+				}
+				return next;
+			});
+		}
+	})();
 }
 
 /**
@@ -482,6 +482,10 @@ function LiveText({
 	});
 	if (live === undefined) return saved;
 	return live ?? empty;
+}
+
+function scrollToInboxRow(row: HTMLButtonElement | null) {
+	row?.scrollIntoView({ block: "nearest" });
 }
 
 function focusRow(nav: HTMLElement, path: string) {

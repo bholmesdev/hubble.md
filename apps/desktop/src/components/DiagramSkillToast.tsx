@@ -1,42 +1,49 @@
-import { useStoreValue } from "@simplestack/store/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import MingcuteCloseLine from "~icons/mingcute/close-line";
 import { dirname } from "../lib/filePath";
-import { installHubbleSkills, useHubbleSkills } from "../lib/hubbleSkills";
+import {
+	installHubbleSkills,
+	readHubbleSkills,
+	subscribeHubbleSkills,
+} from "../lib/hubbleSkills";
 import { skillToastDismissedStore, workspacePathStore } from "../store/state";
 import { ManualInstallModal } from "./ManualInstallModal";
 
 const TOAST_ID = "hubble-skills";
 
-/**
- * Offers the Hubble skills in a toast while a diagram is open, so agents edit
- * it with edit-diagram. Renders nothing itself.
- */
-export function DiagramSkillToast({
-	path,
-	onOpenSettings,
-}: {
-	path: string;
-	onOpenSettings: () => void;
-}) {
-	const workspacePath = useStoreValue(workspacePathStore);
-	const dismissed = useStoreValue(skillToastDismissedStore);
-	const { installed } = useHubbleSkills(workspacePath ?? dirname(path) ?? path);
-	const show = installed === false && !dismissed;
-
-	useEffect(() => {
-		if (!show) return;
-		toast.custom(() => <SkillToast onOpenSettings={onOpenSettings} />, {
-			id: TOAST_ID,
-			duration: Number.POSITIVE_INFINITY,
-		});
-		return () => {
+/** Offer skills while the owning diagram session is active. */
+export function offerDiagramSkills(path: string, onOpenSettings: () => void) {
+	let workspace: string | undefined;
+	let stopSkills: (() => void) | undefined;
+	let visible = false;
+	const sync = () => {
+		const show =
+			readHubbleSkills(workspace) === false && !skillToastDismissedStore.get();
+		if (visible === show) return;
+		visible = show;
+		if (show) {
+			toast.custom(() => <SkillToast onOpenSettings={onOpenSettings} />, {
+				id: TOAST_ID,
+				duration: Number.POSITIVE_INFINITY,
+			});
+		} else {
 			toast.dismiss(TOAST_ID);
-		};
-	}, [show, onOpenSettings]);
-
-	return null;
+		}
+	};
+	const stopWorkspace = workspacePathStore.subscribe((workspacePath) => {
+		stopSkills?.();
+		workspace = workspacePath ?? dirname(path) ?? path;
+		stopSkills = subscribeHubbleSkills(workspace, sync);
+		sync();
+	});
+	const stopDismissed = skillToastDismissedStore.subscribe(sync);
+	return () => {
+		stopWorkspace();
+		stopSkills?.();
+		stopDismissed();
+		if (visible) toast.dismiss(TOAST_ID);
+	};
 }
 
 function SkillToast({ onOpenSettings }: { onOpenSettings: () => void }) {
