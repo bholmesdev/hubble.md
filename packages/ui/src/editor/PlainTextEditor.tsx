@@ -1,18 +1,12 @@
 import type { Editor } from "@tiptap/core";
-import { EditorContent, type JSONContent, useEditor } from "@tiptap/react";
+import { EditorContent, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import { EmptyBlockDirectionExtension } from "./EmptyBlockDirectionExtension";
-import {
-	flushPendingSave,
-	type PendingSave,
-	schedulePendingSave,
-} from "./pendingSave";
 import { replaceEditorContent } from "./replaceEditorContent";
+import { useEditorDocument } from "./useEditorDocument";
 import { VirtualCursor } from "./VirtualCursor";
 import "./EditorView.css";
-
-const DEFAULT_SAVE_DEBOUNCE_MS = 120;
 
 export type PlainTextEditorProps = {
 	path: string;
@@ -28,37 +22,19 @@ export function PlainTextEditor({
 	path,
 	initialText,
 	undoableUpdate,
-	saveDebounceMs = DEFAULT_SAVE_DEBOUNCE_MS,
+	saveDebounceMs,
 	onLocalChange,
 	onSave,
 	onScrollContainerChange,
 }: PlainTextEditorProps) {
-	const pathRef = useRef(path);
-	const updateRef = useRef(undoableUpdate);
-	const latestTextRef = useRef(initialText);
-	const pendingSaveRef = useRef<PendingSave | null>(null);
 	const editorRootRef = useRef<HTMLDivElement | null>(null);
 	const editorViewportRef = useRef<HTMLDivElement | null>(null);
-	useLayoutEffect(() => {
-		pathRef.current = path;
-	}, [path]);
-
 	const setEditorViewport = (node: HTMLDivElement | null) => {
 		editorViewportRef.current = node;
 		onScrollContainerChange?.(node);
 	};
 
-	const scheduleSave = () => {
-		schedulePendingSave({
-			delay: saveDebounceMs,
-			markdown: latestTextRef.current,
-			path: pathRef.current,
-			ref: pendingSaveRef,
-			save: onSave,
-		});
-	};
-
-	const editor = useEditor({
+	const { editor } = useEditorDocument({
 		textDirection: "auto",
 		extensions: [
 			StarterKit.configure({
@@ -84,45 +60,28 @@ export function PlainTextEditor({
 			EmptyBlockDirectionExtension,
 		],
 		content: plainTextDocFromText(initialText),
-		onUpdate: ({ editor: current }) => {
-			const text = plainTextFromDoc(current);
-			latestTextRef.current = text;
-			onLocalChange(pathRef.current, text);
-			scheduleSave();
-		},
 		editorProps: {
 			attributes: {
 				"data-editor-input": "",
 				"aria-label": "Plain text editor",
 			},
 		},
+		document: {
+			path,
+			text: initialText,
+			undoableUpdate,
+			onLocalChange,
+			onSave,
+			saveDebounceMs,
+			readUpdate: ({ editor }) => plainTextFromDoc(editor),
+			applyUpdate: (editor, text, undoable) => {
+				const content = plainTextDocFromText(text);
+				if (undoable) replaceEditorContent(editor, content, true, true);
+				else editor.commands.setContent(content, { emitUpdate: false });
+				return text;
+			},
+		},
 	});
-
-	useEffect(() => {
-		if (!editor) return;
-		const undoable = Boolean(
-			undoableUpdate && updateRef.current !== undoableUpdate,
-		);
-		updateRef.current = undoableUpdate;
-		if (initialText === latestTextRef.current) return;
-		latestTextRef.current = initialText;
-		if (undoable)
-			replaceEditorContent(
-				editor,
-				plainTextDocFromText(initialText),
-				true,
-				true,
-			);
-		else
-			editor.commands.setContent(plainTextDocFromText(initialText), {
-				emitUpdate: false,
-			});
-	}, [editor, initialText, undoableUpdate]);
-
-	useEffect(() => {
-		void path;
-		return () => flushPendingSave(pendingSaveRef);
-	}, [path]);
 
 	return (
 		<div
