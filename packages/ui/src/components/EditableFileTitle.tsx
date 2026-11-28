@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { focusAndSelect } from "../lib/dom";
 import { fileNameFromPath } from "../lib/filePath";
 
@@ -24,9 +24,15 @@ export function EditableFileTitle({
 		if (editRequested && title && onRename) setDraft(title);
 	}
 
-	useEffect(() => {
-		if (editRequested && editing) onEditStart?.();
-	}, [editRequested, editing, onEditStart]);
+	const focusedInput = useRef<HTMLInputElement | null>(null);
+	const attachInput = (input: HTMLInputElement | null) => {
+		if (!input) return;
+		if (focusedInput.current !== input) {
+			focusedInput.current = input;
+			focusAndSelect(input);
+		}
+		if (editRequested) onEditStart?.();
+	};
 
 	function commit() {
 		const nextTitle = draft?.trim();
@@ -38,7 +44,7 @@ export function EditableFileTitle({
 
 	return editing ? (
 		<input
-			ref={focusAndSelect}
+			ref={attachInput}
 			aria-label="File name"
 			className="h-6 min-w-0 max-w-full select-text rounded-sm bg-transparent px-1 text-center text-xs text-foreground outline-none focus-visible:outline-none focus-visible:ring-0"
 			value={draft}

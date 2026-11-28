@@ -1,5 +1,5 @@
 import { useSubscription } from "@hubble.md/core/events";
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useRef, useState } from "react";
 import { z } from "zod/v4";
 import { fileNameFromPath, normalizeDisplayPath } from "../lib/filePath";
 
@@ -94,6 +94,10 @@ export function useSidebarTree({
 		key: storageKey,
 		folders: readExpandedFolders(storageKey),
 	}));
+	const pendingExpansion = useRef<{
+		from: ExpandedState;
+		folders: Set<string>;
+	} | null>(null);
 	const expandedFolders =
 		expandedState.key === storageKey
 			? expandedState.folders
@@ -106,11 +110,6 @@ export function useSidebarTree({
 			folders: readExpandedFolders(storageKey),
 		});
 	}
-
-	useEffect(() => {
-		if (expandedState.key !== storageKey) return;
-		writeExpandedFolders(storageKey, expandedState.folders);
-	}, [storageKey, expandedState]);
 
 	const tree = buildFileTree(files, folders, getDisplayPath);
 	const rows = flattenRows({
@@ -135,29 +134,31 @@ export function useSidebarTree({
 		setExpandedState({ key: storageKey, folders: next });
 	}
 
+	const currentExpansion = () => {
+		const pending = pendingExpansion.current;
+		return pending?.from === expandedState ? pending.folders : expandedFolders;
+	};
+	const persistExpansion = () =>
+		writeExpandedFolders(storageKey, currentExpansion());
+	const setExpansion = (folders: Set<string>) => {
+		pendingExpansion.current = { from: expandedState, folders };
+		writeExpandedFolders(storageKey, folders);
+		setExpandedState({ key: storageKey, folders });
+	};
 	const setExpanded = (id: string, expanded: boolean) => {
-		setExpandedState((current) => {
-			const next = new Set(
-				current.key === storageKey
-					? current.folders
-					: readExpandedFolders(storageKey),
-			);
-			if (expanded) next.add(id);
-			else next.delete(id);
-			return { key: storageKey, folders: next };
-		});
+		const next = new Set(currentExpansion());
+		if (expanded) next.add(id);
+		else next.delete(id);
+		setExpansion(next);
 	};
 	const expandFolder = (id: string) => setExpanded(id, true);
 	const collapseFolder = (id: string) => setExpanded(id, false);
 	const toggleFolder = (id: string) =>
-		setExpanded(id, !expandedFolders.has(id));
+		setExpanded(id, !currentExpansion().has(id));
 	const setAllFoldersExpanded = (expanded: boolean) => {
-		startTransition(() => {
-			setExpandedState({
-				key: storageKey,
-				folders: expanded ? new Set(folderIds) : new Set(),
-			});
-		});
+		startTransition(() =>
+			setExpansion(expanded ? new Set(folderIds) : new Set()),
+		);
 	};
 
 	useSubscription(subscribeToFolderExpansion, setAllFoldersExpanded);
@@ -165,6 +166,7 @@ export function useSidebarTree({
 	return {
 		collapseFolder,
 		expandFolder,
+		persistExpansion,
 		rows,
 		toggleFolder,
 	};
