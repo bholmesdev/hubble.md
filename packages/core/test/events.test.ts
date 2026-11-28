@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { useEventListener } from "../src/events.js";
+import { useEventListener, useSubscription } from "../src/events.js";
 
 it("dispatches in capture with the latest handler and detaches when the target changes", async () => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -50,6 +50,38 @@ it("dispatches in capture with the latest handler and detaches when the target c
 	} finally {
 		await act(() => root.unmount());
 		for (const node of [host, first, second]) node.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("delivers initial and subsequent values with the current handler and preserves its result", async () => {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const root = createRoot(document.createElement("div"));
+	let listener: ((value: string) => string) | undefined;
+	const initial: string[] = [];
+	const subscribe = vi.fn((handle: (value: string) => string) => {
+		listener = handle;
+		initial.push(handle("initial"));
+		return () => {
+			listener = undefined;
+		};
+	});
+
+	function Receiver({ prefix }: { prefix: string }) {
+		useSubscription(subscribe, (value) => prefix + value);
+		return null;
+	}
+
+	try {
+		await act(() => root.render(createElement(Receiver, { prefix: "old:" })));
+		expect(initial).toEqual(["old:initial"]);
+		await act(() => root.render(createElement(Receiver, { prefix: "new:" })));
+		expect(listener?.("event")).toBe("new:event");
+		expect(subscribe).toHaveBeenCalledOnce();
+		await act(() => root.render(null));
+		expect(listener).toBeUndefined();
+	} finally {
+		await act(() => root.unmount());
 		vi.unstubAllGlobals();
 	}
 });
