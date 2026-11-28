@@ -94,7 +94,7 @@ describe("TabStrip", () => {
 	});
 
 	it("remeasures after tabs close and resets when the last tab closes", () => {
-		mockResize(80);
+		const { observe } = mockResize(80);
 		const onCollapsedChange = vi.fn();
 		const { rerender } = renderStrip({ onCollapsedChange });
 		expect(onCollapsedChange).toHaveBeenLastCalledWith(true);
@@ -102,6 +102,7 @@ describe("TabStrip", () => {
 		expect(onCollapsedChange).toHaveBeenLastCalledWith(false);
 		rerender();
 		expect(onCollapsedChange).toHaveBeenLastCalledWith(true);
+		expect(observe).toHaveBeenCalledOnce();
 		rerender({ tabs: [] });
 		expect(onCollapsedChange).toHaveBeenLastCalledWith(false);
 	});
@@ -499,7 +500,10 @@ describe("tab dragging", () => {
 function mockResize(initialWidth: number) {
 	let width = initialWidth;
 	let callback: ResizeObserverCallback;
-	const observe = vi.fn();
+	let target: Element;
+	const observe = vi.fn((element: Element) => {
+		target = element;
+	});
 	const disconnect = vi.fn();
 	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
 		() => ({ width }) as DOMRect,
@@ -519,7 +523,7 @@ function mockResize(initialWidth: number) {
 			width = nextWidth;
 			act(() =>
 				callback(
-					[{ contentRect: { width } } as ResizeObserverEntry],
+					[{ target, contentRect: { width } } as ResizeObserverEntry],
 					{} as ResizeObserver,
 				),
 			);

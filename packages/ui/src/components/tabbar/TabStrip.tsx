@@ -1,11 +1,10 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { useResizeObserver } from "@hubble.md/core/layout";
+import { useElementMeasurement } from "@hubble.md/core/layout";
 import {
 	type CSSProperties,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type RefObject,
 	useEffect,
-	useEffectEvent,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -93,18 +92,11 @@ export function TabStrip({
 	};
 	const canCollapse = Boolean(onCollapsedChange) && tabCount > 0;
 	// Below 48px per tab, direct users to All Tabs until the strip has room again.
-	useResizeObserver(canCollapse ? stripRef : null, ({ contentRect }) => {
-		updateCollapsed(canCollapse && contentRect.width / tabCount < 48);
-	});
-	const updateFromMeasurement = useEffectEvent(updateCollapsed);
-	useEffect(() => {
-		const strip = stripRef.current;
-		updateFromMeasurement(
-			canCollapse &&
-				strip !== null &&
-				strip.getBoundingClientRect().width / tabCount < 48,
-		);
-	}, [canCollapse, tabCount]);
+	useElementMeasurement(
+		canCollapse ? stripRef : null,
+		(strip) => strip.getBoundingClientRect().width / tabCount < 48,
+		(next) => updateCollapsed(next ?? false),
+	);
 
 	useLayoutEffect(() => {
 		const changed = previousCollapsed.current !== collapsed;
