@@ -12,6 +12,7 @@ import { wikiDisplayNameForTarget } from "@hubble.md/editor";
 import {
 	Button,
 	classifyHref,
+	copyActiveSelectionAsMarkdown,
 	EditorView,
 	formatShortcut,
 	GlobalSearchPalette,
@@ -25,14 +26,7 @@ import {
 	type WikiTarget,
 } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import {
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from "react";
-import { flushSync } from "react-dom";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
 	recentCommandIdsStore,
@@ -54,7 +48,6 @@ import {
 	WindowTitleBar,
 } from "./components/WindowTitleBar";
 import { desktopApi } from "./desktopApi";
-import type { DesktopUpdateState } from "./desktopApi/types";
 import { runEditCommand, runZoomCommand } from "./editor/diagramCommands";
 import { createEmbedExtension } from "./editor/EmbedExtension";
 import { handleImageDrop, handleImagePaste } from "./editor/handleImagePaste";
@@ -78,7 +71,6 @@ import {
 	isCodeFile,
 	isDiagramFile,
 	isEditableFile,
-	pathEquals,
 	relativeWorkspacePath,
 	sourceLanguageForPath,
 	supportsSourceToggle,
@@ -87,8 +79,8 @@ import { installHubbleSkills } from "./lib/hubbleSkills";
 import { isCompactWindow, useCompactWindow } from "./lib/layout";
 import { isNewTabPath, isVirtualPath } from "./lib/newTabPage";
 import { resolveRelativeLinkPath } from "./lib/relativeLinkPath";
+import { restoreViewerScroll } from "./lib/restoreViewerScroll";
 import { isDefaultLanguage, languageName } from "./lib/spellcheckLanguages";
-import { useScrollMemory } from "./lib/useScrollMemory";
 import { resolveWikiPath } from "./lib/wikiPath";
 import { SIDEBAR_NAV_SELECTOR } from "./selectors";
 import {
@@ -97,22 +89,17 @@ import {
 	createWorkspaceWithSidebar,
 	editorDocumentId,
 	forceKeepLocalEdits,
-	getPendingRenameTarget,
 	goBack,
 	goForward,
-	handleExternalFileChange,
 	loadPath,
-	loadSettingsState,
 	openChangelog,
 	openNewTabPage,
-	openWorkspace,
 	openWorkspaceWithSidebar,
 	refreshFiles,
 	refreshFilesDebounced,
 	reloadFromDiskConflict,
 	reopenClosedTab,
 	requestChatAboutNote,
-	restoreTabs,
 	savePathContent,
 	setLastSeenVersion,
 	setReviewThreads,
@@ -125,15 +112,12 @@ import {
 	undoDelete,
 	updateEditorContent,
 } from "./store/actions";
+import { updateStateStore } from "./store/desktopRuntime";
 import { canGoBack, canGoForward } from "./store/history";
-import { useHistoryNav } from "./store/hooks";
 import type { SidebarView } from "./store/persistence";
 import {
 	lastSeenVersionStore,
-	launchFileSettledStore,
-	shortcutBindingsStore,
 	sidebarOpenStore,
-	sidebarViewStore,
 	spellcheckStore,
 	telemetryConsentStore,
 	terminalPositionStore,
@@ -144,6 +128,7 @@ import {
 	workspaceStore,
 } from "./store/state";
 import { tabsStore } from "./store/tabStore";
+import { showTabStripStore } from "./store/tabStripTransition";
 import { isDarkTheme, subscribeTheme } from "./theme";
 
 // Forces editor refresh when underlying TipTap extensions change
@@ -177,6 +162,10 @@ function focusSidebarNav() {
 
 function showSidebarView(view: SidebarView) {
 	if (toggleSidebarView(view)) requestAnimationFrame(() => focusSidebarNav());
+}
+
+function copyMarkdown() {
+	return copyActiveSelectionAsMarkdown(() => toast.success("Markdown copied"));
 }
 
 async function copyFilePath(path: string | null) {
@@ -240,9 +229,7 @@ function App() {
 	const compact = useCompactWindow();
 	const workspacePath = useStoreValue(workspacePathStore);
 	const sidebarOpen = useStoreValue(sidebarOpenStore);
-	const sidebarView = useStoreValue(sidebarViewStore);
 	const terminalPosition = useStoreValue(terminalPositionStore);
-	const shortcutBindings = useStoreValue(shortcutBindingsStore);
 	const tabs = useStoreValue(tabsStore);
 	const hasWorkspace = workspacePath !== null;
 	const showWelcome =
@@ -250,11 +237,12 @@ function App() {
 		!state.currentPath &&
 		state.status !== "loading" &&
 		state.status !== "error";
-	const { canGoBack: menuCanGoBack, canGoForward: menuCanGoForward } =
-		useHistoryNav();
 	const [scrollContainerEl, setScrollContainerEl] =
 		useState<HTMLDivElement | null>(null);
-	useScrollMemory(state.currentPath, scrollContainerEl);
+	const attachViewerScroll = (node: HTMLDivElement | null) => {
+		setScrollContainerEl(node);
+		restoreViewerScroll(state.currentPath, node);
+	};
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [settingsTarget, setSettingsTarget] = useState<SettingsTarget>();
 	const settingsRequestId = useRef(0);
@@ -271,10 +259,7 @@ function App() {
 		if (!open) setSettingsTarget(undefined);
 	};
 	const [allTabsOpen, setAllTabsOpen] = useState(false);
-	const [copyAsMarkdownRequest, setCopyAsMarkdownRequest] = useState(0);
-	const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(
-		null,
-	);
+	const updateState = useStoreValue(updateStateStore);
 	const telemetryConsent = useStoreValue(telemetryConsentStore);
 	const spellcheck = useStoreValue(spellcheckStore);
 	const [focusedSidebarItem, setFocusedSidebarItem] =
@@ -316,17 +301,6 @@ function App() {
 		}
 	};
 
-	useEffect(() => {
-		if (compact) setSidebarOpen(false);
-	}, [compact]);
-
-	// An open folder always keeps at least one tab, so closing the last one
-	// (or deleting its file) lands on a blank new tab page.
-	const needsBlankTab =
-		hasWorkspace && tabs.order.length === 0 && state.status !== "loading";
-	useEffect(() => {
-		if (needsBlankTab) void openNewTabPage();
-	}, [needsBlankTab]);
 	const changeSearchOpen = (open: boolean) => {
 		if (open) setSearchFolderParent(focusedFolderParent ?? null);
 		setSearchOpen(open);
@@ -338,49 +312,7 @@ function App() {
 	// A lone tab folds the strip away to save a row: a note moves its file info
 	// into the title bar, and a blank new tab leaves just the empty state.
 	const wantsTabStrip = tabs.order.length > 1 || !hasWorkspace;
-	// Trails wantsTabStrip by one view transition, so the strip slides.
-	const [showTabStrip, setShowTabStrip] = useState(wantsTabStrip);
-	const tabStripTransitionRef = useRef<ViewTransition | null>(null);
-	const activeTabPath = tabs.activeTabId
-		? tabs.byId[tabs.activeTabId]?.path
-		: undefined;
-	// Closing a tab loads its neighbor; switch once it shows, so the file info
-	// row is there to slide.
-	const activeTabShown =
-		!activeTabPath ||
-		(pathEquals(state.currentPath ?? "", activeTabPath) &&
-			state.status !== "loading");
-	useLayoutEffect(() => {
-		if (wantsTabStrip === showTabStrip) return;
-		function switchTabStrip() {
-			if (
-				!document.startViewTransition ||
-				window.matchMedia("(prefers-reduced-motion: reduce)").matches
-			) {
-				setShowTabStrip(wantsTabStrip);
-				return;
-			}
-			// Names only apply mid-transition; they'd otherwise isolate the strip
-			// and keep the active tab from covering the divider below it.
-			const root = document.documentElement;
-			root.dataset.tabStripTransition = "";
-			const transition = document.startViewTransition(() =>
-				flushSync(() => setShowTabStrip(wantsTabStrip)),
-			);
-			tabStripTransitionRef.current = transition;
-			void transition.finished.finally(() => {
-				if (tabStripTransitionRef.current === transition)
-					delete root.dataset.tabStripTransition;
-			});
-		}
-		if (activeTabShown) {
-			switchTabStrip();
-			return;
-		}
-		// Don't wait on a load that stalls or fails.
-		const timeout = setTimeout(switchTabStrip, 300);
-		return () => clearTimeout(timeout);
-	}, [wantsTabStrip, showTabStrip, activeTabShown]);
+	const showTabStrip = useStoreValue(showTabStripStore);
 	const createNewFile = () => {
 		const created = createMarkdownFile(focusedCreationFolder);
 		if (searchOpen) changeSearchOpen(false);
@@ -390,8 +322,7 @@ function App() {
 		{
 			createNewFile,
 			openSettings: () => setSettingsOpen(true),
-			requestCopyAsMarkdown: () =>
-				setCopyAsMarkdownRequest((request) => request + 1),
+			requestCopyAsMarkdown: copyMarkdown,
 			focusSidebar: focusSidebarNav,
 			openNewTab: () => openNewTabPage(),
 			toggleAllTabs: () => setAllTabsOpen((open) => !open),
@@ -431,8 +362,6 @@ function App() {
 		if (currentVersion) setLastSeenVersion(currentVersion);
 	};
 
-	useEffect(loadSettingsState, []);
-
 	const spellcheckStatus: SpellcheckStatus | null =
 		spellcheck?.enabled &&
 		spellcheck.languages.length > 0 &&
@@ -443,13 +372,6 @@ function App() {
 					openSettings: () => setSettingsOpen(true),
 				}
 			: null;
-
-	useEffect(() => {
-		// First install has no update to announce; just record the version.
-		if (currentVersion && lastSeenVersion === null) {
-			setLastSeenVersion(currentVersion);
-		}
-	}, [currentVersion, lastSeenVersion]);
 
 	const openWhatsNew = () => {
 		changeSettingsOpen(false);
@@ -474,84 +396,6 @@ function App() {
 		}
 		await desktopApi.checkForUpdates();
 	};
-
-	useEffect(() => {
-		const currentPath = state.currentPath;
-		// Only editable text files participate in external-change conflict handling.
-		if (
-			!currentPath ||
-			isVirtualPath(currentPath) ||
-			!isEditableFile(currentPath)
-		)
-			return;
-
-		let disposed = false;
-		let unwatch: null | (() => void) = null;
-
-		const handleChange = async (paths: string[]) => {
-			if (!paths.includes(currentPath)) return;
-			if (getPendingRenameTarget(currentPath)) return;
-			try {
-				const nextContent = await desktopApi.readFileText(currentPath);
-				if (viewerStore.get().currentPath !== currentPath) return;
-				handleExternalFileChange(currentPath, nextContent);
-			} catch {
-				if (viewerStore.get().currentPath !== currentPath) return;
-				await loadPath(currentPath, { launchExternal: false });
-			}
-		};
-
-		const setup = async () => {
-			unwatch = await desktopApi.watchPath(
-				currentPath,
-				{ recursive: false },
-				(paths) => void handleChange(paths),
-			);
-			if (disposed && unwatch) {
-				unwatch();
-			}
-		};
-
-		void setup();
-		return () => {
-			disposed = true;
-			if (unwatch) {
-				unwatch();
-			}
-		};
-	}, [state.currentPath]);
-
-	useEffect(() => {
-		const currentPath = state.currentPath;
-		void desktopApi.setMenuState({
-			hasWorkspace,
-			isFolderViewOpen:
-				hasWorkspace && sidebarOpen && sidebarView === "folders",
-			hasSourceViewOpen:
-				typeof currentPath === "string" && supportsSourceToggle(currentPath),
-			isSourceMode: state.viewMode === "source",
-			canGoBack: menuCanGoBack,
-			canGoForward: menuCanGoForward,
-			tabCount: tabs.order.length,
-			hasClosedTabs: tabs.closed.length > 0,
-			hasDiagramOpen:
-				typeof currentPath === "string" && isDiagramFile(currentPath),
-		});
-	}, [
-		hasWorkspace,
-		sidebarOpen,
-		sidebarView,
-		menuCanGoBack,
-		menuCanGoForward,
-		state.currentPath,
-		state.viewMode,
-		tabs.order.length,
-		tabs.closed.length,
-	]);
-
-	useEffect(() => {
-		void desktopApi.setShortcutBindings(shortcutBindings);
-	}, [shortcutBindings]);
 
 	if (!sidebarOpen && focusedSidebarItem !== null) {
 		setFocusedSidebarItem(null);
@@ -649,20 +493,6 @@ function App() {
 		{ scope: "app" },
 	);
 
-	useEffect(() => {
-		let active = true;
-		void desktopApi.getUpdateState().then((nextState) => {
-			if (active) setUpdateState(nextState);
-		});
-		const unsubscribe = desktopApi.onUpdateStateChange((nextState) => {
-			setUpdateState(nextState);
-		});
-		return () => {
-			active = false;
-			unsubscribe();
-		};
-	}, []);
-
 	useSubscription(desktopApi.onOpenFile, (path) => void loadPath(path));
 	useSubscription(desktopApi.onUndoDelete, () => {
 		void undoDelete().then((undone) => {
@@ -701,9 +531,7 @@ function App() {
 		desktopApi.onMenuInstallHubbleSkills,
 		() => void installHubbleSkills(),
 	);
-	useSubscription(desktopApi.onMenuCopyAsMarkdown, () =>
-		setCopyAsMarkdownRequest((request) => request + 1),
-	);
+	useSubscription(desktopApi.onMenuCopyAsMarkdown, copyMarkdown);
 	useSubscription(desktopApi.onMenuShowWorkspaceSwitcher, () =>
 		setWorkspaceSwitcherOpen(true),
 	);
@@ -739,41 +567,6 @@ function App() {
 
 	// Window focus can fire in bursts when switching apps.
 	useSubscription(desktopApi.onWindowFocus, refreshFilesDebounced);
-
-	useEffect(() => {
-		let active = true;
-		const init = async () => {
-			const launchPath = await desktopApi.getLaunchFilePath();
-			if (!active) return;
-
-			if (typeof launchPath === "string" && launchPath.length > 0) {
-				// A failed load must not leave the terminal unable to start.
-				await loadPath(launchPath).finally(() =>
-					launchFileSettledStore.set(true),
-				);
-				return;
-			}
-			launchFileSettledStore.set(true);
-			const launchWorkspacePath = await desktopApi.getLaunchWorkspacePath();
-			if (!active) return;
-
-			if (
-				typeof launchWorkspacePath === "string" &&
-				launchWorkspacePath.length > 0
-			) {
-				await openWorkspace(launchWorkspacePath);
-				if (!isCompactWindow()) {
-					setSidebarOpen(true);
-				}
-				return;
-			}
-			await restoreTabs();
-		};
-		void init();
-		return () => {
-			active = false;
-		};
-	}, []);
 
 	return (
 		<main
@@ -926,11 +719,10 @@ function App() {
 											path={state.currentPath}
 											content={state.content}
 											undoableUpdate={state.undoableUpdate}
-											copyAsMarkdownRequest={copyAsMarkdownRequest}
 											viewMode={state.viewMode}
 											spellcheckStatus={spellcheckStatus}
 											onOpenSettings={openSkillsSettings}
-											onScrollContainerChange={setScrollContainerEl}
+											onScrollContainerChange={attachViewerScroll}
 										/>
 									</div>
 								)}
@@ -966,7 +758,6 @@ function DocumentViewer({
 	path,
 	content,
 	undoableUpdate,
-	copyAsMarkdownRequest,
 	viewMode,
 	spellcheckStatus,
 	onScrollContainerChange,
@@ -976,7 +767,6 @@ function DocumentViewer({
 	path: string;
 	content: string;
 	undoableUpdate?: string;
-	copyAsMarkdownRequest: number;
 	viewMode: ViewMode;
 	spellcheckStatus?: SpellcheckStatus | null;
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
@@ -1051,7 +841,6 @@ function DocumentViewer({
 				key={`${path}:${content}`}
 				path={path}
 				content={content}
-				onScrollContainerChange={onScrollContainerChange}
 			/>
 		);
 	}
@@ -1086,7 +875,6 @@ function DocumentViewer({
 			documentId={documentId}
 			initialMarkdown={content}
 			undoableUpdate={undoableUpdate}
-			copyAsMarkdownRequest={copyAsMarkdownRequest}
 			spellcheckStatus={spellcheckStatus}
 			onScrollContainerChange={onScrollContainerChange}
 		/>
@@ -1096,19 +884,13 @@ function DocumentViewer({
 function HtmlDocumentViewer({
 	path,
 	content,
-	onScrollContainerChange,
 }: {
 	path: string;
 	content: string;
-	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
 }) {
 	const workspace = useStoreValue(workspaceStore);
 	const [error, setError] = useState<string | null>(null);
 	const isEmpty = content.trim().length === 0;
-
-	useEffect(() => {
-		onScrollContainerChange?.(null);
-	}, [onScrollContainerChange]);
 
 	// The open file's content updates live as the agent writes to disk, so swap
 	// between the teaching empty state and the rendered app without reopening.
@@ -1168,7 +950,6 @@ function MarkdownEditor({
 	undoableUpdate,
 	documentId,
 	initialMarkdown,
-	copyAsMarkdownRequest,
 	spellcheckStatus,
 	onScrollContainerChange,
 }: {
@@ -1176,7 +957,6 @@ function MarkdownEditor({
 	documentId: string;
 	initialMarkdown: string;
 	undoableUpdate?: string;
-	copyAsMarkdownRequest: number;
 	spellcheckStatus?: SpellcheckStatus | null;
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
 }) {
@@ -1240,7 +1020,6 @@ function MarkdownEditor({
 			onLocalChange={updateEditorContent}
 			onSave={savePathContent}
 			onScrollContainerChange={onScrollContainerChange}
-			copyAsMarkdownRequest={copyAsMarkdownRequest}
 			onOpenExternalLink={openExternalLink}
 			onOpenWikiLink={(target) =>
 				void loadPath(

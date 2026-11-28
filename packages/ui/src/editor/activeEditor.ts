@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/react";
+import { copySelectionAsMarkdown } from "./copyAsMarkdown";
 
 let active: Editor | null = null;
 
@@ -14,6 +15,11 @@ export function clearActiveEditor(editor: Editor | null) {
 export function getActiveEditor(): Editor | null {
 	if (active?.isDestroyed) return null;
 	return active;
+}
+
+export async function copyActiveSelectionAsMarkdown(onCopied?: () => void) {
+	const editor = getActiveEditor();
+	return editor ? copySelectionAsMarkdown({ editor, onCopied }) : false;
 }
 
 const EDITOR_ACTIONS = {

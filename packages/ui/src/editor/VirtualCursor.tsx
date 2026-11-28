@@ -1,12 +1,6 @@
 import { useEventListener } from "@hubble.md/core/events";
 import type { Editor } from "@tiptap/core";
-import {
-	type RefObject,
-	useEffect,
-	useEffectEvent,
-	useRef,
-	useState,
-} from "react";
+import { type RefObject, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import { useEditorInputMode } from "./useEditorInputMode";
 import { useEditorTransaction } from "./useEditorTransaction";
@@ -121,33 +115,39 @@ export function VirtualCursor({
 	});
 	useEventListener(editor ? "window" : null, "resize", refreshCursor);
 
-	const onGeometryChange = useEffectEvent(updateCursor);
-	useEffect(() => {
-		onGeometryChange(
+	const attachCursor = (cursor: HTMLSpanElement | null) => {
+		if (!cursor) return;
+		updateCursor(
 			editor,
-			viewportRef.current,
+			viewportRef.current ?? cursor.closest<HTMLDivElement>(".editorViewport"),
 			modeOverride,
 			inputMode === "keyboard",
 		);
 		return () => clearBlinkTimeout(blinkTimeoutRef);
-	}, [editor, viewportRef, modeOverride, inputMode]);
+	};
 
-	if (!editor || !cursorPosition || cursorMode === "hidden") return null;
+	if (!editor) return null;
 
 	return (
 		<span
+			ref={attachCursor}
+			hidden={!cursorPosition || cursorMode === "hidden"}
 			className={cn(
 				styles.cursor,
 				cursorMode === "blinking" && styles.blinking,
 				!animatePosition && styles.noPositionTransition,
 			)}
 			aria-hidden="true"
-			style={{
-				left: `${cursorPosition.left}px`,
-				top: `${cursorPosition.top}px`,
-				width: `${cursorPosition.width}px`,
-				height: `${cursorPosition.height}px`,
-			}}
+			style={
+				cursorPosition
+					? {
+							left: `${cursorPosition.left}px`,
+							top: `${cursorPosition.top}px`,
+							width: `${cursorPosition.width}px`,
+							height: `${cursorPosition.height}px`,
+						}
+					: undefined
+			}
 		/>
 	);
 }

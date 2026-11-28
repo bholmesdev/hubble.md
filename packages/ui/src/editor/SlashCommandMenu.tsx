@@ -3,13 +3,7 @@ import { useCommandBindings } from "@hubble.md/commands/react";
 import { useEventListener, useSubscription } from "@hubble.md/core/events";
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
-import {
-	type ComponentType,
-	type RefObject,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ComponentType, type RefObject, useRef, useState } from "react";
 import MingcuteBorderHorizontalLine from "~icons/mingcute/border-horizontal-line";
 import MingcuteHeading1Line from "~icons/mingcute/heading-1-line";
 import MingcuteHeading2Line from "~icons/mingcute/heading-2-line";
@@ -218,12 +212,6 @@ export function SlashCommandMenu({
 			viewportRef,
 		});
 
-	useEffect(() => {
-		menuRef.current
-			?.querySelector(`[cmdk-item][data-value="${activeKind}"]`)
-			?.scrollIntoView({ block: "nearest" });
-	}, [activeKind]);
-
 	useEventListener(
 		!editor ? null : editor?.view.dom,
 		"keydown",
@@ -304,6 +292,11 @@ export function SlashCommandMenu({
 						return (
 							<Command.Item
 								key={command.kind}
+								ref={
+									command.kind === activeKind
+										? revealSelectedCommand
+										: undefined
+								}
 								value={command.kind}
 								keywords={[
 									command.title,
@@ -341,6 +334,10 @@ export function SlashCommandMenu({
 			</Command>
 		</div>
 	);
+}
+
+function revealSelectedCommand(item: HTMLDivElement | null) {
+	item?.scrollIntoView({ block: "nearest" });
 }
 
 function matchesCommand(command: SlashCommand, query: string) {

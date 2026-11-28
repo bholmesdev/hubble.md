@@ -8,13 +8,7 @@ import {
 	parseMarkdownFrontMatter,
 	serializeFrontMatter,
 } from "@hubble.md/editor";
-import {
-	type FocusEvent,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { type FocusEvent, useRef, useState } from "react";
 import MingcuteAddLine from "~icons/mingcute/add-line";
 import MingcuteCalendarLine from "~icons/mingcute/calendar-line";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
@@ -233,11 +227,6 @@ function PropertyRow({
 }) {
 	const type = property.typeOverride ?? property.type;
 	const rowRef = useRef<HTMLDivElement>(null);
-	const nameInputRef = useRef<HTMLInputElement>(null);
-	const attachNameInput = (input: HTMLInputElement | null) => {
-		nameInputRef.current = input;
-		if (input) onNameInputAttached(property.draftId, input);
-	};
 	const nameSelection = useRef<{
 		start: number;
 		end: number;
@@ -250,20 +239,21 @@ function PropertyRow({
 			direction: input.selectionDirection ?? "none",
 		};
 	};
-	// React owns the value; selection still needs the DOM API when history replaces it.
-	useLayoutEffect(() => {
-		const input = nameInputRef.current;
+	const attachNameInput = (input: HTMLInputElement | null) => {
+		if (!input || input.value !== property.key) return;
+		onNameInputAttached(property.draftId, input);
+		// History can replace the controlled value while this input stays focused.
 		const selection = nameSelection.current;
-		if (!input || !selection || document.activeElement !== input) return;
-		const start = Math.min(selection.start, property.key.length);
-		const end = Math.min(selection.end, property.key.length);
+		if (!selection || document.activeElement !== input) return;
+		const start = Math.min(selection.start, input.value.length);
+		const end = Math.min(selection.end, input.value.length);
 		if (
 			input.selectionStart !== start ||
 			input.selectionEnd !== end ||
 			input.selectionDirection !== selection.direction
 		)
 			input.setSelectionRange(start, end, selection.direction);
-	}, [property.key]);
+	};
 
 	const removeEmptyIfLeavingRow = (
 		event: FocusEvent<HTMLElement>,
@@ -431,16 +421,16 @@ function ScalarValue({
 	onRemoveEmptyBlur: (event: FocusEvent<HTMLElement>) => void;
 }) {
 	const [draft, setDraft] = useState(String(property.value));
-	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	const [previousValue, setPreviousValue] = useState(property.value);
 	if (previousValue !== property.value) {
 		setPreviousValue(property.value);
 		setDraft(String(property.value));
 	}
-	useEffect(() => {
-		if (textareaRef.current?.value === draft)
-			resizeTextarea(textareaRef.current);
-	}, [draft]);
+	const attachTextarea = (textarea: HTMLTextAreaElement | null) => {
+		if (textarea?.value !== draft) return;
+		const frame = requestAnimationFrame(() => resizeTextarea(textarea));
+		return () => cancelAnimationFrame(frame);
+	};
 	if (property.type === "number") {
 		return (
 			<Input
@@ -477,15 +467,12 @@ function ScalarValue({
 	}
 	return (
 		<textarea
-			ref={textareaRef}
+			ref={attachTextarea}
 			value={draft}
 			placeholder="Empty"
 			className="block min-h-7 w-full resize-none overflow-hidden bg-transparent px-2 py-1 text-[11px] leading-5 outline-none placeholder:text-muted-foreground"
 			rows={1}
-			onChange={(event) => {
-				setDraft(event.target.value);
-				resizeTextarea(event.currentTarget);
-			}}
+			onChange={(event) => setDraft(event.target.value)}
 			onKeyDown={(event) => {
 				if (
 					event.key === "Escape" &&
@@ -547,12 +534,9 @@ function ScalarValue({
 	);
 }
 
-function resizeTextarea(textarea: HTMLTextAreaElement | null) {
-	requestAnimationFrame(() => {
-		if (!textarea) return;
-		textarea.style.height = "auto";
-		textarea.style.height = `${textarea.scrollHeight}px`;
-	});
+function resizeTextarea(textarea: HTMLTextAreaElement) {
+	textarea.style.height = "auto";
+	textarea.style.height = `${textarea.scrollHeight}px`;
 }
 
 function isEmptyDraftProperty(property: DraftFileProperty) {

@@ -27,14 +27,13 @@ export function PlainTextEditor({
 	onSave,
 	onScrollContainerChange,
 }: PlainTextEditorProps) {
-	const editorRootRef = useRef<HTMLDivElement | null>(null);
 	const editorViewportRef = useRef<HTMLDivElement | null>(null);
 	const setEditorViewport = (node: HTMLDivElement | null) => {
 		editorViewportRef.current = node;
 		onScrollContainerChange?.(node);
 	};
 
-	const { editor } = useEditorDocument({
+	const { editor, editorRootRef, attachDocument } = useEditorDocument({
 		textDirection: "auto",
 		extensions: [
 			StarterKit.configure({
@@ -86,7 +85,7 @@ export function PlainTextEditor({
 	return (
 		<div
 			className="relative flex h-full min-h-0 flex-col"
-			ref={editorRootRef}
+			ref={attachDocument}
 			data-hubble-editor
 			data-hubble-plain-text-editor
 		>
