@@ -11,6 +11,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Keep navigation usable as you resize the window or sidebar. [#360](https://github.com/bholmesdev/hubble.md/pull/360)
+
 - Open files in your current tab even when another tab already shows them. [#350](https://github.com/bholmesdev/hubble.md/pull/350)
 
 ### Fixed
