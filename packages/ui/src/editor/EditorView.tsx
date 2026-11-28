@@ -25,10 +25,9 @@ import {
 	type EditorOptions,
 	type JSONContent,
 } from "@tiptap/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { clearActiveEditor, setActiveEditor } from "./activeEditor";
 import { CODE_BLOCK_COPY_EVENT, HubbleCodeBlock } from "./CodeBlockExtension";
-import { copySelectionAsMarkdown } from "./copyAsMarkdown";
 import { EmptyBlockDirectionExtension } from "./EmptyBlockDirectionExtension";
 import { LinkClickExtension } from "./LinkClickExtension";
 import { LinkCreationGhostExtension } from "./LinkCreationGhostExtension";
@@ -91,7 +90,6 @@ export type EditorViewProps = {
 	onLocalChange: (path: string, markdown: string) => void;
 	onSave: (path: string, markdown: string) => void | Promise<void>;
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
-	copyAsMarkdownRequest?: number;
 	onOpenExternalLink: (href: string) => void | Promise<void>;
 	onOpenWikiLink: (target: string) => void | Promise<void>;
 	onMessage?: (message: string, type: "success" | "error") => void;
@@ -118,7 +116,6 @@ export function EditorView({
 	onLocalChange,
 	onSave,
 	onScrollContainerChange,
-	copyAsMarkdownRequest = 0,
 	onOpenExternalLink,
 	onOpenWikiLink,
 	onMessage,
@@ -133,7 +130,6 @@ export function EditorView({
 		frontMatter: initialFrontMatterRaw,
 	});
 	const editorViewportRef = useRef<HTMLDivElement | null>(null);
-	const lastCopyAsMarkdownRequestRef = useRef(copyAsMarkdownRequest);
 	const [editorViewportEl, setEditorViewportEl] =
 		useState<HTMLDivElement | null>(null);
 	const [cursorModeOverride, setCursorModeOverride] =
@@ -323,16 +319,6 @@ export function EditorView({
 			onMessage(detail.message, detail.type === "error" ? "error" : "success");
 		},
 	);
-
-	useEffect(() => {
-		if (!editor || copyAsMarkdownRequest === 0) return;
-		if (copyAsMarkdownRequest === lastCopyAsMarkdownRequestRef.current) return;
-		lastCopyAsMarkdownRequestRef.current = copyAsMarkdownRequest;
-		void copySelectionAsMarkdown({
-			editor,
-			onCopied: () => onMessage?.("Markdown copied", "success"),
-		});
-	}, [copyAsMarkdownRequest, editor, onMessage]);
 
 	return (
 		<div
