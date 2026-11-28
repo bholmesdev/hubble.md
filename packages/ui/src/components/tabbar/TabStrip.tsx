@@ -1,9 +1,11 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
+import { useResizeObserver } from "@hubble.md/core/layout";
 import {
 	type CSSProperties,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type RefObject,
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -82,29 +84,27 @@ export function TabStrip({
 		onReorder,
 	);
 
+	const updateCollapsed = (next: boolean) => {
+		if (next === collapsedRef.current) return;
+		collapsedRef.current = next;
+		// Let the caller move focus before the tabs become inert.
+		onCollapsedChange?.(next);
+		setCollapsed(next);
+	};
+	const canCollapse = Boolean(onCollapsedChange) && tabCount > 0;
+	// Below 48px per tab, direct users to All Tabs until the strip has room again.
+	useResizeObserver(canCollapse ? stripRef : null, ({ contentRect }) => {
+		updateCollapsed(canCollapse && contentRect.width / tabCount < 48);
+	});
+	const updateFromMeasurement = useEffectEvent(updateCollapsed);
 	useEffect(() => {
-		const update = (next: boolean) => {
-			if (next === collapsedRef.current) return;
-			collapsedRef.current = next;
-			// Let the caller move focus before the tabs become inert.
-			onCollapsedChange?.(next);
-			setCollapsed(next);
-		};
 		const strip = stripRef.current;
-		if (!onCollapsedChange || !strip || tabCount === 0) {
-			update(false);
-			return;
-		}
-		// Below 48px per tab, hide the crowded strip and direct users to All Tabs.
-		// Show the strip again once the tabs have enough room to be useful.
-		const measure = (width: number) => update(width / tabCount < 48);
-		measure(strip.getBoundingClientRect().width);
-		const observer = new ResizeObserver(([entry]) => {
-			measure(entry.contentRect.width);
-		});
-		observer.observe(strip);
-		return () => observer.disconnect();
-	}, [onCollapsedChange, tabCount]);
+		updateFromMeasurement(
+			canCollapse &&
+				strip !== null &&
+				strip.getBoundingClientRect().width / tabCount < 48,
+		);
+	}, [canCollapse, tabCount]);
 
 	useLayoutEffect(() => {
 		const changed = previousCollapsed.current !== collapsed;

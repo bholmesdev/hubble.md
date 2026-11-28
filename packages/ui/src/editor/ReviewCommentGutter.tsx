@@ -1,9 +1,9 @@
 import { useEventListener } from "@hubble.md/core/events";
+import { useResizeObserver } from "@hubble.md/core/layout";
 import type { Editor } from "@tiptap/core";
 import {
 	type CSSProperties,
 	type RefObject,
-	useEffect,
 	useLayoutEffect,
 	useState,
 } from "react";
@@ -27,13 +27,7 @@ export function useLayoutChange(
 ) {
 	useEventListener(viewportRef, "scroll", onChange, { passive: true });
 	useEventListener("window", "resize", onChange);
-	useEffect(() => {
-		const viewport = viewportRef.current;
-		if (!viewport) return;
-		const observer = new ResizeObserver(onChange);
-		observer.observe(viewport);
-		return () => observer.disconnect();
-	}, [onChange, viewportRef]);
+	useResizeObserver(viewportRef, onChange);
 }
 
 /** The always-on affordances beside the text column: a badge per commented
