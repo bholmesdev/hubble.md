@@ -26,6 +26,7 @@ import {
 	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import MingcuteAddLine from "~icons/mingcute/add-line";
 import MingcuteAzSortAscendingLettersLine from "~icons/mingcute/az-sort-ascending-letters-line";
@@ -52,6 +53,11 @@ import {
 } from "../lib/filePath";
 import { shouldShowFooterDivider } from "../lib/scrollOverflow";
 import { useCommandShortcut } from "../lib/shortcut";
+import {
+	getSidebarWidth,
+	MAX_SIDEBAR_WIDTH,
+	MIN_SIDEBAR_WIDTH,
+} from "../lib/sidebarWidth";
 import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
 import { ResizableSidebar } from "./ResizableSidebar";
@@ -366,9 +372,6 @@ const sidebarRowContentClass =
 	"flex min-w-0 flex-1 items-center gap-1 [padding-block:var(--row-pad-block)] [padding-inline-end:1.25rem] text-start text-[length:var(--font-size-sidebar)]";
 const sidebarRowActionButtonClass =
 	"inline-flex size-5 shrink-0 items-center justify-center rounded-sm border border-transparent bg-transparent text-current opacity-0 outline-hidden group-hover/sidebar-row:opacity-100 aria-expanded:opacity-100 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/40";
-const DEFAULT_SIDEBAR_WIDTH = 220;
-const MIN_SIDEBAR_WIDTH = 180;
-const MAX_SIDEBAR_WIDTH = 360;
 const DRAG_EXPAND_DELAY_MS = 500;
 const DRAG_CHIP_OFFSET = 2;
 const SEGMENT_DROP = "sidebar-drop:segment:";
@@ -1851,26 +1854,17 @@ export function SidebarFrame({
 	onCollapse?: () => void;
 	storageScope?: string | null;
 }) {
-	const widthStorageKey = sidebarWidthStorageKey(storageScope);
-	const [sidebarWidth, setSidebarWidth] = useState(() =>
-		readSidebarWidth(widthStorageKey),
+	const width = getSidebarWidth(storageScope);
+	const sidebarWidth = useSyncExternalStore(
+		width.subscribe,
+		width.get,
+		width.get,
 	);
-	const sidebarWidthRef = useRef(sidebarWidth);
 
-	const [previousWidthKey, setPreviousWidthKey] = useState(widthStorageKey);
-	if (previousWidthKey !== widthStorageKey) {
-		setPreviousWidthKey(widthStorageKey);
-		setSidebarWidth(readSidebarWidth(widthStorageKey));
-	}
-	useLayoutEffect(() => {
-		sidebarWidthRef.current = sidebarWidth;
-	}, [sidebarWidth]);
+	// Collapse can remove the handle before pointer-up commits the resize.
+	useEffect(() => () => width.commit(), [width]);
 
-	// Publish width on the document root so the full-window toolbar (a sibling,
-	// not a descendant) can match the sidebar seam. Hoisting the variable onto a
-	// shared ancestor would mean lifting width state (resize + persistence) out
-	// of this component into a provider both app shells wire up. One sidebar
-	// mounts per window and cleanup removes the property, so the root is safe.
+	// Sibling title-bar controls use this CSS seam; layout decisions read the workspace model.
 	useEffect(() => {
 		const root = document.documentElement;
 		root.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
@@ -1879,12 +1873,6 @@ export function SidebarFrame({
 		};
 	}, [sidebarWidth]);
 
-	function setWidth(nextWidth: number) {
-		const clampedWidth = clampSidebarWidth(nextWidth);
-		sidebarWidthRef.current = clampedWidth;
-		setSidebarWidth(clampedWidth);
-	}
-
 	return (
 		<ResizableSidebar
 			side="left"
@@ -1892,11 +1880,9 @@ export function SidebarFrame({
 			width={sidebarWidth}
 			minWidth={MIN_SIDEBAR_WIDTH}
 			maxWidth={MAX_SIDEBAR_WIDTH}
-			onWidthChange={setWidth}
+			onWidthChange={width.set}
 			onCollapse={onCollapse}
-			onCommit={() =>
-				writeSidebarWidth(widthStorageKey, sidebarWidthRef.current)
-			}
+			onCommit={width.commit}
 			data-sidebar-root
 			className="bg-sidebar"
 			style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
@@ -2518,33 +2504,6 @@ function FileRenameInput({
 			)}
 		</span>
 	);
-}
-
-function clampSidebarWidth(width: number) {
-	return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
-}
-
-function sidebarWidthStorageKey(storageScope?: string | null) {
-	return storageScope
-		? `hubble-sidebar-width:${storageScope}`
-		: "hubble-sidebar-width";
-}
-
-function readSidebarWidth(storageKey: string) {
-	if (typeof localStorage === "undefined") return DEFAULT_SIDEBAR_WIDTH;
-	try {
-		const value = Number.parseInt(localStorage.getItem(storageKey) ?? "", 10);
-		return Number.isFinite(value)
-			? clampSidebarWidth(value)
-			: DEFAULT_SIDEBAR_WIDTH;
-	} catch {
-		return DEFAULT_SIDEBAR_WIDTH;
-	}
-}
-
-function writeSidebarWidth(storageKey: string, width: number) {
-	if (typeof localStorage === "undefined") return;
-	localStorage.setItem(storageKey, String(clampSidebarWidth(width)));
 }
 
 function renameTargetExists(

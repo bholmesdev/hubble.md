@@ -86,7 +86,7 @@ test("inbox groups, navigation, live previews, and wide/compact layouts", async 
 		await expect(nav).toContainText("Weekend ideas for autumn");
 		await page.screenshot({ path: testInfo.outputPath("inbox-wide.png") });
 		await app.evaluate(({ BrowserWindow }) =>
-			BrowserWindow.getAllWindows()[0].setSize(520, 820),
+			BrowserWindow.getAllWindows()[0].setSize(500, 820),
 		);
 		await expect(nav).not.toBeVisible();
 		await page
