@@ -1,4 +1,6 @@
-import type { CommandId } from "@hubble.md/editor";
+import type { CommandId } from "@hubble.md/commands";
+import { useCommandBindings } from "@hubble.md/commands/react";
+import { useEventListener, useSubscription } from "@hubble.md/core/events";
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
 import {
@@ -19,7 +21,7 @@ import MingcuteQuoteLeftLine from "~icons/mingcute/quote-left-line";
 import MingcuteStrikethroughLine from "~icons/mingcute/strikethrough-line";
 import MingcuteTable2Line from "~icons/mingcute/table-2-line";
 import MingcuteTextLine from "~icons/mingcute/text-line";
-import { formatCommandShortcut, useCommandBindings } from "../lib/shortcut";
+import { formatCommandShortcut } from "../lib/shortcut";
 import { cn } from "../lib/utils";
 import { useCommandMenuPosition } from "./commandMenuPosition";
 import {
@@ -160,51 +162,50 @@ export function SlashCommandMenu({
 		? selectedKind
 		: visibleCommands[0]?.kind;
 
-	useEffect(() => {
-		if (!editor) return;
-		const viewport = viewportRef.current;
-
+	const update = () => {
 		// The query lives in ProseMirror text, not in the cmdk input. Recompute
 		// the token and anchor whenever the editor may have moved.
-		const update = () => {
-			const nextToken = findSlashToken(editor);
-			if (!nextToken) {
-				suppressedFromRef.current = null;
-				positionedFromRef.current = null;
-				setToken(null);
-				setPosition(null);
-				return;
-			}
-			if (suppressedFromRef.current === nextToken.from) {
-				positionedFromRef.current = null;
-				setToken(null);
-				setPosition(null);
-				return;
-			}
-			if (positionedFromRef.current !== nextToken.from) {
-				positionedFromRef.current = nextToken.from;
-				setPosition(null);
-			}
-			setToken(nextToken);
-		};
+		if (!editor) return;
+		const nextToken = findSlashToken(editor);
+		if (!nextToken) {
+			suppressedFromRef.current = null;
+			positionedFromRef.current = null;
+			setToken(null);
+			setPosition(null);
+			return;
+		}
+		if (suppressedFromRef.current === nextToken.from) {
+			positionedFromRef.current = null;
+			setToken(null);
+			setPosition(null);
+			return;
+		}
+		if (positionedFromRef.current !== nextToken.from) {
+			positionedFromRef.current = nextToken.from;
+			setPosition(null);
+		}
+		setToken(nextToken);
+	};
 
+	const subscribeToEditor = (update: () => void) => {
+		if (!editor) return () => {};
 		update();
 		editor.on("transaction", update);
 		editor.on("selectionUpdate", update);
 		editor.on("focus", update);
 		editor.on("blur", update);
-		viewport?.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
-
 		return () => {
 			editor.off("transaction", update);
 			editor.off("selectionUpdate", update);
 			editor.off("focus", update);
 			editor.off("blur", update);
-			viewport?.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
 		};
-	}, [editor, viewportRef]);
+	};
+	useSubscription(editor ? subscribeToEditor : null, update);
+	useEventListener(editor ? viewportRef : null, "scroll", update, {
+		passive: true,
+	});
+	useEventListener(editor ? "window" : null, "resize", update);
 
 	useCommandMenuPosition({
 		editor,
@@ -220,12 +221,11 @@ export function SlashCommandMenu({
 			?.scrollIntoView({ block: "nearest" });
 	}, [activeKind]);
 
-	useEffect(() => {
-		if (!editor) return;
-
-		// Keep focus in the editor so typing continues to update the document;
-		// the menu only handles navigation and command selection keys.
-		const handleKeyDown = (event: KeyboardEvent) => {
+	useEventListener(
+		!editor ? null : editor?.view.dom,
+		"keydown",
+		(event: KeyboardEvent) => {
+			if (!editor) return;
 			if (!token) return;
 			if (event.key === "Escape") {
 				event.preventDefault();
@@ -258,12 +258,9 @@ export function SlashCommandMenu({
 				setToken(null);
 				setPosition(null);
 			}
-		};
-
-		editor.view.dom.addEventListener("keydown", handleKeyDown, true);
-		return () =>
-			editor.view.dom.removeEventListener("keydown", handleKeyDown, true);
-	}, [activeKind, editor, token, visibleCommands]);
+		},
+		{ capture: true },
+	);
 
 	if (!editor || !token || visibleCommands.length === 0) {
 		return null;

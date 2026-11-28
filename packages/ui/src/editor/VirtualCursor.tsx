@@ -1,7 +1,16 @@
+import { useEventListener } from "@hubble.md/core/events";
+import { useResizeObserver } from "@hubble.md/core/layout";
 import type { Editor } from "@tiptap/core";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+	type RefObject,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import { cn } from "../lib/utils";
 import { useEditorInputMode } from "./useEditorInputMode";
+import { useEditorTransaction } from "./useEditorTransaction";
 import styles from "./VirtualCursor.module.css";
 import type { VirtualCursorMode } from "./virtualCursorMode";
 
@@ -34,104 +43,100 @@ export function VirtualCursor({
 	const blinkTimeoutRef = useRef<number | null>(null);
 	const { inputMode } = useEditorInputMode({ editor, containerRef });
 
-	useEffect(() => {
-		if (!editor) {
-			if (blinkTimeoutRef.current !== null) {
-				window.clearTimeout(blinkTimeoutRef.current);
-				blinkTimeoutRef.current = null;
-			}
+	const queueBlink = () => {
+		setCursorMode("solid");
+		clearBlinkTimeout(blinkTimeoutRef);
+		blinkTimeoutRef.current = window.setTimeout(() => {
+			setCursorMode("blinking");
+		}, BLINK_DELAY_MS);
+	};
+
+	const updateCursor = (
+		activeEditor: Editor | null,
+		container: HTMLDivElement | null,
+		mode: VirtualCursorMode | null | undefined,
+		animate: boolean,
+	) => {
+		if (!container || !activeEditor || activeEditor.isDestroyed) {
+			clearBlinkTimeout(blinkTimeoutRef);
+			setCursorMode("hidden");
 			return;
 		}
-		const scrollContainer = viewportRef.current;
 
-		const clearBlinkTimeout = () => {
-			if (blinkTimeoutRef.current !== null) {
-				window.clearTimeout(blinkTimeoutRef.current);
-				blinkTimeoutRef.current = null;
-			}
-		};
+		const { state, view } = activeEditor;
+		if (!state.selection.empty) {
+			clearBlinkTimeout(blinkTimeoutRef);
+			setCursorMode("hidden");
+			return;
+		}
 
-		const queueBlink = () => {
-			setCursorMode("solid");
-			clearBlinkTimeout();
-			blinkTimeoutRef.current = window.setTimeout(() => {
-				setCursorMode("blinking");
-			}, BLINK_DELAY_MS);
-		};
+		if (mode === "hidden") {
+			clearBlinkTimeout(blinkTimeoutRef);
+			setCursorMode("hidden");
+			return;
+		}
 
-		const updateCursor = () => {
-			const container = scrollContainer;
-			if (!container || !editor.view) {
-				clearBlinkTimeout();
-				setCursorMode("hidden");
-				return;
-			}
+		if (!activeEditor.isFocused && !mode) {
+			clearBlinkTimeout(blinkTimeoutRef);
+			setCursorMode("hidden");
+			return;
+		}
 
-			const { state, view } = editor;
-			if (!state.selection.empty) {
-				clearBlinkTimeout();
-				setCursorMode("hidden");
-				return;
-			}
+		const rootRect = container.getBoundingClientRect();
+		const coords = view.coordsAtPos(state.selection.head);
+		const left = coords.left - rootRect.left + container.scrollLeft;
+		const top = coords.top - rootRect.top + container.scrollTop;
+		const height = Math.max(coords.bottom - coords.top, 1);
 
-			if (modeOverride === "hidden") {
-				clearBlinkTimeout();
-				setCursorMode("hidden");
-				return;
-			}
-
-			if (!editor.isFocused && !modeOverride) {
-				clearBlinkTimeout();
-				setCursorMode("hidden");
-				return;
-			}
-
-			const rootRect = container.getBoundingClientRect();
-			const coords = view.coordsAtPos(state.selection.head);
-			const left = coords.left - rootRect.left + container.scrollLeft;
-			const top = coords.top - rootRect.top + container.scrollTop;
-			const height = Math.max(coords.bottom - coords.top, 1);
-
-			const scaledHeight = height * CURSOR_SCALE;
-			const topOffset = (scaledHeight - height) / 2;
-			const width = scaledHeight * 0.02 + 2;
-			setCursorPosition({
-				left,
-				top: top - topOffset,
-				width,
-				height: scaledHeight,
-			});
-			setAnimatePosition(inputMode === "keyboard");
-
-			if (modeOverride) {
-				clearBlinkTimeout();
-				setCursorMode(modeOverride);
-				return;
-			}
-
-			queueBlink();
-		};
-
-		updateCursor();
-		editor.on("selectionUpdate", updateCursor);
-		editor.on("transaction", updateCursor);
-		editor.on("focus", updateCursor);
-		editor.on("blur", updateCursor);
-		scrollContainer?.addEventListener("scroll", updateCursor, {
-			passive: true,
+		const scaledHeight = height * CURSOR_SCALE;
+		const topOffset = (scaledHeight - height) / 2;
+		const width = scaledHeight * 0.02 + 2;
+		setCursorPosition({
+			left,
+			top: top - topOffset,
+			width,
+			height: scaledHeight,
 		});
-		window.addEventListener("resize", updateCursor);
+		setAnimatePosition(animate);
 
-		return () => {
-			editor.off("selectionUpdate", updateCursor);
-			editor.off("transaction", updateCursor);
-			editor.off("focus", updateCursor);
-			editor.off("blur", updateCursor);
-			scrollContainer?.removeEventListener("scroll", updateCursor);
-			window.removeEventListener("resize", updateCursor);
-			clearBlinkTimeout();
-		};
-	}, [editor, inputMode, modeOverride, viewportRef]);
+		if (mode) {
+			clearBlinkTimeout(blinkTimeoutRef);
+			setCursorMode(mode);
+			return;
+		}
+
+		queueBlink();
+	};
+
+	const refreshCursor = () => {
+		updateCursor(
+			editor,
+			viewportRef.current,
+			modeOverride,
+			inputMode === "keyboard",
+		);
+	};
+	useEditorTransaction(editor, refreshCursor);
+	useEventListener(editor ? viewportRef : null, "scroll", refreshCursor, {
+		passive: true,
+	});
+	useEventListener(editor ? "window" : null, "resize", refreshCursor);
+	useResizeObserver(editor ? containerRef : null, refreshCursor);
+	useResizeObserver(
+		editor && viewportRef !== containerRef ? viewportRef : null,
+		refreshCursor,
+	);
+
+	const onGeometryChange = useEffectEvent(updateCursor);
+	useEffect(() => {
+		onGeometryChange(
+			editor,
+			viewportRef.current,
+			modeOverride,
+			inputMode === "keyboard",
+		);
+		return () => clearBlinkTimeout(blinkTimeoutRef);
+	}, [editor, viewportRef, modeOverride, inputMode]);
 
 	if (!editor || !cursorPosition || cursorMode === "hidden") return null;
 
@@ -151,4 +156,10 @@ export function VirtualCursor({
 			}}
 		/>
 	);
+}
+
+function clearBlinkTimeout(timeoutRef: RefObject<number | null>) {
+	if (timeoutRef.current === null) return;
+	window.clearTimeout(timeoutRef.current);
+	timeoutRef.current = null;
 }

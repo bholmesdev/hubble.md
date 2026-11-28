@@ -15,8 +15,8 @@ import {
 	useSensor,
 	useSensors,
 } from "@dnd-kit/core";
-import { getCommandBinding } from "@hubble.md/editor";
-import { keymatch } from "keymatch";
+import { matchesCommandShortcut } from "@hubble.md/commands/react";
+import { useEventListener } from "@hubble.md/core/events";
 import {
 	type CSSProperties,
 	forwardRef,
@@ -26,6 +26,7 @@ import {
 	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import MingcuteAddLine from "~icons/mingcute/add-line";
 import MingcuteAzSortAscendingLettersLine from "~icons/mingcute/az-sort-ascending-letters-line";
@@ -43,7 +44,6 @@ import MingcutePinFill from "~icons/mingcute/pin-fill";
 import MingcutePinLine from "~icons/mingcute/pin-line";
 import MingcuteRightLine from "~icons/mingcute/right-line";
 import MingcuteSortDescendingLine from "~icons/mingcute/sort-descending-line";
-import { useResizeSeparator } from "../hooks/useResizeSeparator";
 import { isEditableEventTarget } from "../lib/dom";
 import {
 	dirname,
@@ -53,8 +53,14 @@ import {
 } from "../lib/filePath";
 import { shouldShowFooterDivider } from "../lib/scrollOverflow";
 import { useCommandShortcut } from "../lib/shortcut";
+import {
+	getSidebarWidth,
+	MAX_SIDEBAR_WIDTH,
+	MIN_SIDEBAR_WIDTH,
+} from "../lib/sidebarWidth";
 import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
+import { ResizableSidebar } from "./ResizableSidebar";
 import {
 	EDITOR_INPUT_SELECTOR,
 	useSidebarKeyboardNav,
@@ -366,11 +372,6 @@ const sidebarRowContentClass =
 	"flex min-w-0 flex-1 items-center gap-1 [padding-block:var(--row-pad-block)] [padding-inline-end:1.25rem] text-start text-[length:var(--font-size-sidebar)]";
 const sidebarRowActionButtonClass =
 	"inline-flex size-5 shrink-0 items-center justify-center rounded-sm border border-transparent bg-transparent text-current opacity-0 outline-hidden group-hover/sidebar-row:opacity-100 aria-expanded:opacity-100 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/40";
-const DEFAULT_SIDEBAR_WIDTH = 220;
-const MIN_SIDEBAR_WIDTH = 180;
-const MAX_SIDEBAR_WIDTH = 360;
-const COLLAPSE_EDGE_DISTANCE = 24;
-const RESIZE_HANDLE_WIDTH = 10;
 const DRAG_EXPAND_DELAY_MS = 500;
 const DRAG_CHIP_OFFSET = 2;
 const SEGMENT_DROP = "sidebar-drop:segment:";
@@ -719,11 +720,9 @@ export function Sidebar({
 		for (const folderId of actionable.folders) onDeleteFolder?.(folderId);
 	};
 	const handleTreeKeyDown = (event: React.KeyboardEvent) => {
-		const deleteBinding = getCommandBinding("app.delete");
 		if (
 			!isEditableEventTarget(event.target) &&
-			deleteBinding &&
-			keymatch(event.nativeEvent, deleteBinding)
+			matchesCommandShortcut(event.nativeEvent, "app.delete")
 		) {
 			const focusedRow = focusedIndex === null ? null : rows[focusedIndex];
 			const focusedKey = focusedRow ? sidebarRowKey(focusedRow) : null;
@@ -786,19 +785,17 @@ export function Sidebar({
 	// The selection follows the open file, so a bold row is always highlighted
 	// too, however the file was opened. Returning to the editor also snaps a
 	// selection that keyboard navigation moved back to the open file.
-	useEffect(() => {
-		const selectOpenFile = () => {
-			focusItem(selectionCountRef.current > 1 ? null : activeItemRef.current);
-			setSelection((current) => snapSidebarSelection(current, highlightPath));
-		};
-		const isEditorTarget = (target: EventTarget | null) =>
-			target instanceof Element && target.closest(EDITOR_INPUT_SELECTOR);
-		const onFocusIn = (event: FocusEvent) => {
-			if (isEditorTarget(event.target)) selectOpenFile();
-		};
-		document.addEventListener("focusin", onFocusIn);
-		return () => document.removeEventListener("focusin", onFocusIn);
-	}, [focusItem, highlightPath]);
+	const selectOpenFile = () => {
+		focusItem(selectionCountRef.current > 1 ? null : activeItemRef.current);
+		setSelection((current) => snapSidebarSelection(current, highlightPath));
+	};
+
+	const isEditorTarget = (target: EventTarget | null) =>
+		target instanceof Element && target.closest(EDITOR_INPUT_SELECTOR);
+
+	useEventListener("document", "focusin", (event: FocusEvent) => {
+		if (isEditorTarget(event.target)) selectOpenFile();
+	});
 
 	// Each list remounts at its top when shown. Reveal the open file when the
 	// tree comes back, since it may have changed while another view showed.
@@ -880,6 +877,13 @@ export function Sidebar({
 		renameInputRef.current?.select();
 	}, [renamingItem]);
 
+	const updateFooterBorder = () => {
+		const navEl = navRef.current;
+		setShowFooterBorder(navEl ? shouldShowFooterDivider(navEl) : false);
+	};
+	useEventListener(navRef, "scroll", updateFooterBorder, { passive: true });
+	useEventListener("window", "resize", updateFooterBorder);
+
 	useEffect(() => {
 		const navEl = navRef.current;
 		if (!navEl) {
@@ -891,17 +895,11 @@ export function Sidebar({
 		};
 		update();
 		const observer = new MutationObserver(() => update());
-		navEl.addEventListener("scroll", update, { passive: true });
-		window.addEventListener("resize", update);
 		observer.observe(navEl, {
 			childList: true,
 			subtree: true,
 		});
-		return () => {
-			navEl.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
-			observer.disconnect();
-		};
+		return () => observer.disconnect();
 	}, []);
 
 	const resetRename = () => {
@@ -1856,29 +1854,17 @@ export function SidebarFrame({
 	onCollapse?: () => void;
 	storageScope?: string | null;
 }) {
-	const asideRef = useRef<HTMLElement | null>(null);
-	const widthStorageKey = sidebarWidthStorageKey(storageScope);
-	const [sidebarWidth, setSidebarWidth] = useState(() =>
-		readSidebarWidth(widthStorageKey),
+	const width = getSidebarWidth(storageScope);
+	const sidebarWidth = useSyncExternalStore(
+		width.subscribe,
+		width.get,
+		width.get,
 	);
-	const sidebarWidthRef = useRef(sidebarWidth);
-	const previewCollapsedRef = useRef(false);
-	const [previewCollapsed, setPreviewCollapsedState] = useState(false);
 
-	const [previousWidthKey, setPreviousWidthKey] = useState(widthStorageKey);
-	if (previousWidthKey !== widthStorageKey) {
-		setPreviousWidthKey(widthStorageKey);
-		setSidebarWidth(readSidebarWidth(widthStorageKey));
-	}
-	useLayoutEffect(() => {
-		sidebarWidthRef.current = sidebarWidth;
-	}, [sidebarWidth]);
+	// Collapse can remove the handle before pointer-up commits the resize.
+	useEffect(() => () => width.commit(), [width]);
 
-	// Publish width on the document root so the full-window toolbar (a sibling,
-	// not a descendant) can match the sidebar seam. Hoisting the variable onto a
-	// shared ancestor would mean lifting width state (resize + persistence) out
-	// of this component into a provider both app shells wire up. One sidebar
-	// mounts per window and cleanup removes the property, so the root is safe.
+	// Sibling title-bar controls use this CSS seam; layout decisions read the workspace model.
 	useEffect(() => {
 		const root = document.documentElement;
 		root.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
@@ -1887,93 +1873,22 @@ export function SidebarFrame({
 		};
 	}, [sidebarWidth]);
 
-	function setWidth(nextWidth: number) {
-		const clampedWidth = clampSidebarWidth(nextWidth);
-		sidebarWidthRef.current = clampedWidth;
-		setSidebarWidth(clampedWidth);
-	}
-
-	function setPreviewCollapsed(nextPreviewCollapsed: boolean) {
-		if (previewCollapsedRef.current === nextPreviewCollapsed) return;
-		previewCollapsedRef.current = nextPreviewCollapsed;
-		setPreviewCollapsedState(nextPreviewCollapsed);
-	}
-
-	function commitResize() {
-		const shouldCollapse = previewCollapsedRef.current;
-		if (shouldCollapse && onCollapse) {
-			onCollapse();
-			return;
-		}
-		writeSidebarWidth(widthStorageKey, sidebarWidthRef.current);
-	}
-
-	const { isResizing, separatorProps } = useResizeSeparator({
-		axis: "col",
-		label: "Resize sidebar",
-		value: sidebarWidth,
-		min: MIN_SIDEBAR_WIDTH,
-		max: MAX_SIDEBAR_WIDTH,
-		onChange: setWidth,
-		targetRef: asideRef,
-		onResizeStart: () => {
-			setPreviewCollapsed(false);
-		},
-		onResizeEnd: () => {
-			setPreviewCollapsed(false);
-		},
-		onCommit: () => {
-			commitResize();
-			setPreviewCollapsed(false);
-		},
-		getPointerValue: ({ event, startRect }) => {
-			if (onCollapse && event.clientX <= COLLAPSE_EDGE_DISTANCE) {
-				setPreviewCollapsed(true);
-				return null;
-			}
-			setPreviewCollapsed(false);
-			return event.clientX - (startRect?.left ?? 0);
-		},
-	});
-
 	return (
-		<aside
-			ref={asideRef}
+		<ResizableSidebar
+			side="left"
+			resizeLabel="Resize sidebar"
+			width={sidebarWidth}
+			minWidth={MIN_SIDEBAR_WIDTH}
+			maxWidth={MAX_SIDEBAR_WIDTH}
+			onWidthChange={width.set}
+			onCollapse={onCollapse}
+			onCommit={width.commit}
 			data-sidebar-root
-			className={cn(
-				"relative flex shrink-0 flex-col overflow-visible border-e border-sidebar-border bg-sidebar",
-				isResizing && "select-none",
-			)}
-			style={
-				{
-					"--sidebar-width": `${sidebarWidth}px`,
-					inlineSize: previewCollapsed ? 0 : sidebarWidth,
-					maxInlineSize: MAX_SIDEBAR_WIDTH,
-					minInlineSize: previewCollapsed ? 0 : MIN_SIDEBAR_WIDTH,
-				} as CSSProperties & Record<"--sidebar-width", string>
-			}
+			className="bg-sidebar"
+			style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
 		>
-			<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-				{children}
-			</div>
-			<div
-				className="group absolute z-20 cursor-col-resize outline-none [inset-block:0]"
-				style={{
-					inlineSize: RESIZE_HANDLE_WIDTH,
-					insetInlineEnd: -(RESIZE_HANDLE_WIDTH / 2),
-				}}
-				// A resizable split pane maps to the ARIA separator pattern:
-				// arrow keys resize, Home/End jump to min/max, and pointer drag works normally.
-				{...separatorProps}
-			>
-				<span
-					className={cn(
-						"absolute bg-transparent [inset-block:0] [inset-inline-start:50%] [inline-size:1px] group-focus:bg-primary",
-						isResizing && "bg-primary",
-					)}
-				/>
-			</div>
-		</aside>
+			{children}
+		</ResizableSidebar>
 	);
 }
 
@@ -2589,33 +2504,6 @@ function FileRenameInput({
 			)}
 		</span>
 	);
-}
-
-function clampSidebarWidth(width: number) {
-	return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
-}
-
-function sidebarWidthStorageKey(storageScope?: string | null) {
-	return storageScope
-		? `hubble-sidebar-width:${storageScope}`
-		: "hubble-sidebar-width";
-}
-
-function readSidebarWidth(storageKey: string) {
-	if (typeof localStorage === "undefined") return DEFAULT_SIDEBAR_WIDTH;
-	try {
-		const value = Number.parseInt(localStorage.getItem(storageKey) ?? "", 10);
-		return Number.isFinite(value)
-			? clampSidebarWidth(value)
-			: DEFAULT_SIDEBAR_WIDTH;
-	} catch {
-		return DEFAULT_SIDEBAR_WIDTH;
-	}
-}
-
-function writeSidebarWidth(storageKey: string, width: number) {
-	if (typeof localStorage === "undefined") return;
-	localStorage.setItem(storageKey, String(clampSidebarWidth(width)));
 }
 
 function renameTargetExists(

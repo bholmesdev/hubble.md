@@ -94,7 +94,7 @@ describe("TabStrip", () => {
 	});
 
 	it("remeasures after tabs close and resets when the last tab closes", () => {
-		mockResize(80);
+		const { observe } = mockResize(80);
 		const onCollapsedChange = vi.fn();
 		const { rerender } = renderStrip({ onCollapsedChange });
 		expect(onCollapsedChange).toHaveBeenLastCalledWith(true);
@@ -102,6 +102,7 @@ describe("TabStrip", () => {
 		expect(onCollapsedChange).toHaveBeenLastCalledWith(false);
 		rerender();
 		expect(onCollapsedChange).toHaveBeenLastCalledWith(true);
+		expect(observe).toHaveBeenCalledOnce();
 		rerender({ tabs: [] });
 		expect(onCollapsedChange).toHaveBeenLastCalledWith(false);
 	});
@@ -341,9 +342,9 @@ describe("TabStrip", () => {
 });
 
 describe("tab dragging", () => {
-	function setup() {
+	function setup(props: Partial<TabStripProps> = {}) {
 		const onReorder = vi.fn();
-		const result = renderStrip({ onReorder });
+		const result = renderStrip({ onReorder, ...props });
 		const [active, inactive] = tabs();
 		for (const button of [active, inactive]) {
 			let captured = false;
@@ -421,9 +422,54 @@ describe("tab dragging", () => {
 		expect(onActivate).toHaveBeenCalledExactlyOnceWith("b");
 	});
 
+	it("discards the drag when the order changes before release", () => {
+		const { inactive, onActivate, onReorder, rerender } = setup();
+		pointer(inactive, "pointerdown", 180);
+		pointer(inactive, "pointermove", 80);
+		rerender({
+			tabs: [
+				{ id: "b", label: "notes", title: "/w/notes.md" },
+				{ id: "a", label: "plan", title: "/w/plan.md" },
+			],
+		});
+		expect(inactive.releasePointerCapture).toHaveBeenCalledWith(1);
+		expect(inactive.parentElement?.style.transform).toBe("");
+		pointer(inactive, "pointerup", 80);
+		act(() => inactive.click());
+		expect(onReorder).not.toHaveBeenCalled();
+		expect(onActivate).not.toHaveBeenCalled();
+	});
+
+	it("releases capture when the dragged tab leaves the DOM", () => {
+		const { inactive, rerender } = setup();
+		pointer(inactive, "pointerdown", 180);
+		pointer(inactive, "pointermove", 80);
+		rerender({ tabs: [] });
+		expect(inactive.releasePointerCapture).toHaveBeenCalledWith(1);
+	});
+
+	it("does not resume a drag after the strip collapses and expands", () => {
+		const resize = mockResize(240);
+		const { inactive, onActivate, onReorder } = setup({
+			onCollapsedChange: vi.fn(),
+		});
+		pointer(inactive, "pointerdown", 180);
+		pointer(inactive, "pointermove", 80);
+		resize(80);
+		expect(inactive.releasePointerCapture).toHaveBeenCalledWith(1);
+		resize(240);
+		pointer(inactive, "pointerup", 80);
+		act(() => inactive.click());
+		expect(onReorder).not.toHaveBeenCalled();
+		expect(onActivate).not.toHaveBeenCalled();
+		expect(inactive.parentElement?.style.transform).toBe("");
+	});
+
 	it.each([
 		"Escape",
 		"pointercancel",
+		"lostpointercapture",
+		"window blur",
 	])("cancels with %s without reordering", (cancel) => {
 		const { active, inactive, onActivate, onReorder } = setup();
 		pointer(inactive, "pointerdown", 180);
@@ -437,6 +483,8 @@ describe("tab dragging", () => {
 					}),
 				),
 			);
+		} else if (cancel === "window blur") {
+			act(() => window.dispatchEvent(new Event("blur")));
 		} else {
 			pointer(inactive, cancel, 60);
 		}
@@ -452,7 +500,10 @@ describe("tab dragging", () => {
 function mockResize(initialWidth: number) {
 	let width = initialWidth;
 	let callback: ResizeObserverCallback;
-	const observe = vi.fn();
+	let target: Element;
+	const observe = vi.fn((element: Element) => {
+		target = element;
+	});
 	const disconnect = vi.fn();
 	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
 		() => ({ width }) as DOMRect,
@@ -472,7 +523,7 @@ function mockResize(initialWidth: number) {
 			width = nextWidth;
 			act(() =>
 				callback(
-					[{ contentRect: { width } } as ResizeObserverEntry],
+					[{ target, contentRect: { width } } as ResizeObserverEntry],
 					{} as ResizeObserver,
 				),
 			);

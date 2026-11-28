@@ -1,6 +1,7 @@
+import { useEventListener } from "@hubble.md/core/events";
 import { useCommandShortcut } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import MingcuteCodeLine from "~icons/mingcute/code-line";
 import MingcuteDrawingBoardLine from "~icons/mingcute/drawing-board-line";
 import MingcuteFileLine from "~icons/mingcute/file-line";
@@ -51,31 +52,27 @@ export function NewTabPage({
 	const optionsRef = useRef<HTMLDivElement>(null);
 
 	// Arrow keys move through the options even before one has focus.
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			const step =
-				event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-			const container = optionsRef.current;
-			if (!step || event.defaultPrevented || !container) return;
-			const active = document.activeElement;
-			if (active && active !== document.body && !container.contains(active))
-				return;
-			const options = [
-				...container.querySelectorAll<HTMLElement>("[data-new-tab-option]"),
-			];
-			const at = options.indexOf(active as HTMLElement);
-			const next =
-				at < 0
-					? step > 0
-						? 0
-						: options.length - 1
-					: Math.min(Math.max(at + step, 0), options.length - 1);
-			event.preventDefault();
-			options[next]?.focus();
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, []);
+	useEventListener("window", "keydown", (event: KeyboardEvent) => {
+		const step =
+			event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+		const container = optionsRef.current;
+		if (!step || event.defaultPrevented || !container) return;
+		const active = document.activeElement;
+		if (active && active !== document.body && !container.contains(active))
+			return;
+		const options = [
+			...container.querySelectorAll<HTMLElement>("[data-new-tab-option]"),
+		];
+		const at = options.indexOf(active as HTMLElement);
+		const next =
+			at < 0
+				? step > 0
+					? 0
+					: options.length - 1
+				: Math.min(Math.max(at + step, 0), options.length - 1);
+		event.preventDefault();
+		options[next]?.focus();
+	});
 
 	return (
 		// Top-anchored so Recent filling in after a folder switch can't shift the rest.

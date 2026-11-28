@@ -1,6 +1,10 @@
-import { type CommandBindings, cleanCommandBindings } from "@hubble.md/editor";
+import {
+	type CommandBindings,
+	cleanCommandBindings,
+} from "@hubble.md/commands";
 import { z } from "zod";
 import { pathEquals } from "../lib/filePath";
+import { isSidebarOpen, type SidebarState } from "../lib/sidebarMachine";
 import type { ThemePreference } from "../theme";
 import { DEFAULT_CHAT_COMMAND } from "./settings";
 import {
@@ -32,7 +36,8 @@ export type TerminalPosition = "bottom" | "right";
 export type SidebarView = "folders" | "inbox";
 
 type UiState = {
-	sidebarOpen: boolean;
+	sidebars: SidebarState;
+	rightSidebarWidth: number;
 	sidebarView: SidebarView;
 	isSwitcherOpen: boolean;
 	isTerminalOpen: boolean;
@@ -71,6 +76,7 @@ type Persisted = {
 		sortMode?: SortMode;
 	};
 	ui?: {
+		rightSidebarWidth?: number;
 		sidebarOpen?: boolean;
 		sidebarView?: SidebarView;
 		isTerminalOpen?: boolean;
@@ -124,7 +130,16 @@ export function getInitialState(): DesktopState {
 		document: emptyDoc(),
 		tabs: tabsFromSession(tabSessions[workspace.workspacePath ?? ""]),
 		ui: {
-			sidebarOpen: p?.ui?.sidebarOpen ?? false,
+			// Saved booleans remain the on-disk format; RESTORE validates them at the first measured size.
+			sidebars: {
+				mode: "docked",
+				open: (p?.ui?.sidebarOpen ?? false) ? "left" : "none",
+			},
+			rightSidebarWidth:
+				typeof p?.ui?.rightSidebarWidth === "number" &&
+				Number.isFinite(p.ui.rightSidebarWidth)
+					? Math.max(280, Math.min(900, p.ui.rightSidebarWidth))
+					: 360,
 			// Older profiles without a saved view keep their original Folders default.
 			sidebarView: !p || p.ui?.sidebarView === "inbox" ? "inbox" : "folders",
 			isSwitcherOpen: false,
@@ -174,7 +189,8 @@ export function serialize(state: DesktopState): Persisted {
 			sortMode: state.workspace.sortMode,
 		},
 		ui: {
-			sidebarOpen: state.ui.sidebarOpen,
+			rightSidebarWidth: state.ui.rightSidebarWidth,
+			sidebarOpen: isSidebarOpen(state.ui.sidebars, "left"),
 			sidebarView: state.ui.sidebarView,
 			isTerminalOpen: state.ui.isTerminalOpen,
 			terminalPosition: state.ui.terminalPosition,

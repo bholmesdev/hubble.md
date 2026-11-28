@@ -1,12 +1,14 @@
 import {
 	type AppCommandId,
-	commandRegistry,
 	getCommand,
 	getCommandBinding,
-	getCommandBindings,
-	resolveCommandBinding,
-	wikiDisplayNameForTarget,
-} from "@hubble.md/editor";
+} from "@hubble.md/commands";
+import {
+	isAssignedShortcut,
+	useWindowCommands,
+} from "@hubble.md/commands/react";
+import { useSubscription } from "@hubble.md/core/events";
+import { wikiDisplayNameForTarget } from "@hubble.md/editor";
 import {
 	Button,
 	classifyHref,
@@ -18,13 +20,16 @@ import {
 	OPEN_COMMAND_PALETTE_EVENT,
 	type PaletteFile,
 	PlainTextEditor,
+	SidebarVisibility,
 	type SpellcheckStatus,
 	setAllSidebarFoldersExpanded,
+	useSidebarPresence,
 	type WikiTarget,
 } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import { keymatch } from "keymatch";
 import {
+	type ComponentType,
+	type ReactNode,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -83,9 +88,16 @@ import {
 	supportsSourceToggle,
 } from "./lib/filePath";
 import { installHubbleSkills } from "./lib/hubbleSkills";
-import { isCompactWindow, useCompactWindow } from "./lib/layout";
+import {
+	closeSidebar,
+	isCompactWorkspace,
+	observeWorkspaceLayout,
+	useCompactWorkspace,
+	workspaceLayout,
+} from "./lib/layout";
 import { isNewTabPath, isVirtualPath } from "./lib/newTabPage";
 import { resolveRelativeLinkPath } from "./lib/relativeLinkPath";
+import { fileSidebarOpen, rightSidebarOpen } from "./lib/sidebarMachine";
 import { isDefaultLanguage, languageName } from "./lib/spellcheckLanguages";
 import { useScrollMemory } from "./lib/useScrollMemory";
 import { resolveWikiPath } from "./lib/wikiPath";
@@ -132,13 +144,13 @@ import type { SidebarView } from "./store/persistence";
 import {
 	lastSeenVersionStore,
 	launchFileSettledStore,
+	rightSidebarWidthStore,
 	shortcutBindingsStore,
-	sidebarOpenStore,
+	sidebarsStore,
 	sidebarViewStore,
 	spellcheckStore,
 	telemetryConsentStore,
 	terminalPositionStore,
-	uiStore,
 	type ViewMode,
 	viewerStore,
 	workspacePathStore,
@@ -207,14 +219,6 @@ async function openFilePicker() {
 	}
 }
 
-// Covers the title bar too, so the view toggle sits where the docked sidebar puts it.
-const SIDEBAR_OVERLAY =
-	"max-sm:absolute max-sm:inset-y-0 max-sm:start-0 max-sm:z-30 max-sm:flex max-sm:flex-col max-sm:bg-sidebar max-sm:shadow-overlay max-sm:transition-transform max-sm:motion-reduce:transition-none";
-const SIDEBAR_OVERLAY_SHOWN =
-	"contents max-sm:translate-x-0 max-sm:duration-[180ms] max-sm:ease-[cubic-bezier(0.25,1,0.5,1)]";
-const SIDEBAR_OVERLAY_HIDDEN =
-	"hidden max-sm:-translate-x-full max-sm:pointer-events-none max-sm:duration-[140ms] max-sm:ease-[cubic-bezier(0.25,1,0.5,1)]";
-
 let nextSearchRequestId = 0;
 
 /**
@@ -236,12 +240,32 @@ async function searchFileContents(query: string) {
 	return { results, truncated };
 }
 
-function App() {
+export type SidebarPanelProps = {
+	onExited?: () => void;
+	fullHeight: boolean;
+	onOpenSettings: () => void;
+};
+
+function App({
+	rightSidebar: RightSidebar,
+	rightSidebarToggle,
+}: {
+	rightSidebar?: ComponentType<SidebarPanelProps>;
+	rightSidebarToggle?: ReactNode;
+}) {
 	const state = useStoreValue(viewerStore);
-	const compact = useCompactWindow();
+	const compact = useCompactWorkspace();
+	const layout = useStoreValue(workspaceLayout);
+	const rightWidth = useStoreValue(rightSidebarWidthStore);
 	const workspacePath = useStoreValue(workspacePathStore);
-	const sidebarOpen = useStoreValue(sidebarOpenStore);
+	const sidebarOpen = useStoreValue(sidebarsStore, fileSidebarOpen);
 	const sidebarView = useStoreValue(sidebarViewStore);
+	const rightOpen = useStoreValue(sidebarsStore, rightSidebarOpen);
+	const leftPresence = useSidebarPresence(sidebarOpen, compact);
+	const rightPresence = useSidebarPresence(
+		!!RightSidebar && rightOpen,
+		compact,
+	);
 	const terminalPosition = useStoreValue(terminalPositionStore);
 	const shortcutBindings = useStoreValue(shortcutBindingsStore);
 	const tabs = useStoreValue(tabsStore);
@@ -316,10 +340,6 @@ function App() {
 			setSidebarOpen(false);
 		}
 	};
-
-	useEffect(() => {
-		if (compact) setSidebarOpen(false);
-	}, [compact]);
 
 	// An open folder always keeps at least one tab, so closing the last one
 	// (or deleting its file) lands on a blank new tab page.
@@ -558,108 +578,97 @@ function App() {
 		setFocusedSidebarItem(null);
 	}
 
-	useEffect(() => {
-		const onKeyDown = async (event: KeyboardEvent) => {
-			if (event.defaultPrevented) return;
-			const formatBinding = getCommandBinding("app.format-menu");
-			if (formatBinding && keymatch(event, formatBinding)) {
-				const editor = getActiveEditor();
-				if (editor?.isFocused && !editor.state.selection.empty) return;
-				event.preventDefault();
-				window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT));
-				return;
-			}
-			const currentPath = focusedSidebarPath ?? viewerStore.get().currentPath;
-			// Chat targets the note open in the viewer, not the sidebar focus.
-			const viewerPath = viewerStore.get().currentPath;
-			const context = {
-				hasCurrentFile: Boolean(currentPath && !isVirtualPath(currentPath)),
-				hasEditableFile: Boolean(
-					viewerPath &&
-						!isVirtualPath(viewerPath) &&
-						isEditableFile(viewerPath),
-				),
-				hasWorkspace: Boolean(workspaceStore.get().workspacePath),
-				canGoBack: canGoBack(),
-				canGoForward: canGoForward(),
-			};
-			const handlers: Partial<
-				Record<AppCommandId, () => void | Promise<void>>
-			> = {
-				"app.go-back": goBack,
-				"app.go-forward": goForward,
-				"app.new-file": createNewFile,
-				"app.settings": () => setSettingsOpen(true),
-				"app.open-recent": () => setWorkspaceSwitcherOpen(true),
-				"app.go-to-file": () => openSearch(),
-				"app.new-tab": () => openNewTabPage(),
-				"app.all-tabs": () => setAllTabsOpen((open) => !open),
-				"app.new-workspace": createWorkspaceWithSidebar,
-				"app.open-folder": openWorkspaceWithSidebar,
-				"app.open-file": openFilePicker,
-				"app.copy-path": () => copyFilePath(currentPath),
-				"app.reveal": () => revealPath(currentPath),
-				"app.chat-about-note": requestChatAboutNote,
-				"app.toggle-sidebar": () => {
-					const opening = !uiStore.get().sidebarOpen;
-					setSidebarOpen(opening);
-					if (opening) requestAnimationFrame(() => focusSidebarNav());
+	const shortcutPath = () =>
+		focusedSidebarPath ?? viewerStore.get().currentPath;
+	const shortcutContext = () => {
+		const currentPath = shortcutPath();
+		// Chat targets the note open in the viewer, not the sidebar focus.
+		const viewerPath = viewerStore.get().currentPath;
+		return {
+			hasCurrentFile: Boolean(currentPath && !isVirtualPath(currentPath)),
+			hasEditableFile: Boolean(
+				viewerPath && !isVirtualPath(viewerPath) && isEditableFile(viewerPath),
+			),
+			hasWorkspace: Boolean(workspaceStore.get().workspacePath),
+			canGoBack: canGoBack(),
+			canGoForward: canGoForward(),
+		};
+	};
+	const shortcutHandlers = {
+		"app.go-back": goBack,
+		"app.go-forward": goForward,
+		"app.new-file": createNewFile,
+		"app.settings": () => setSettingsOpen(true),
+		"app.open-recent": () => setWorkspaceSwitcherOpen(true),
+		"app.go-to-file": () => openSearch(),
+		"app.new-tab": () => openNewTabPage(),
+		"app.all-tabs": () => setAllTabsOpen((open) => !open),
+		"app.new-workspace": createWorkspaceWithSidebar,
+		"app.open-folder": openWorkspaceWithSidebar,
+		"app.open-file": openFilePicker,
+		"app.copy-path": () => copyFilePath(shortcutPath()),
+		"app.reveal": () => revealPath(shortcutPath()),
+		"app.chat-about-note": requestChatAboutNote,
+		"app.toggle-sidebar": () => {
+			const opening = !fileSidebarOpen(sidebarsStore.get());
+			setSidebarOpen(opening);
+			if (opening) requestAnimationFrame(() => focusSidebarNav());
+		},
+		"app.show-folders": () => showSidebarView("folders"),
+		"app.show-inbox": () => showSidebarView("inbox"),
+	} satisfies Partial<Record<AppCommandId, () => void | Promise<void>>>;
+
+	useWindowCommands(
+		[
+			{
+				command: "app.format-menu",
+				enabled: () => {
+					const editor = getActiveEditor();
+					return !editor?.isFocused || editor.state.selection.empty;
 				},
-				"app.show-folders": () => showSidebarView("folders"),
-				"app.show-inbox": () => showSidebarView("inbox"),
-			};
-			for (const [id, handler] of Object.entries(handlers) as [
-				AppCommandId,
-				() => void | Promise<void>,
-			][]) {
-				const command = getCommand(id);
-				const binding = getCommandBinding(id);
-				if (binding && keymatch(event, binding) && command.isEnabled(context)) {
-					event.preventDefault();
-					await handler();
-					return;
-				}
-			}
-			// The palette's binding can claim Cmd-P even when unavailable here; editor commands can too.
-			if (
-				!event.repeat &&
-				keymatch(event, "CmdOrCtrl+P") &&
-				!Object.keys(commandRegistry).some((id) => {
-					const binding = resolveCommandBinding(
-						id as keyof typeof commandRegistry,
-						getCommandBindings(),
-					);
-					return binding && keymatch(event, binding);
-				})
-			) {
-				event.preventDefault();
-				const binding = getCommandBinding("app.go-to-file");
-				toast(
-					binding
-						? `Command palette can now be opened with ${formatShortcut(binding)}`
-						: "Command palette has no shortcut",
-					{
-						id: "command-p-shortcut-hint",
-						action: {
-							label: "Modify in settings",
-							onClick: () => {
-								settingsRequestId.current += 1;
-								setSettingsTarget({
-									page: "shortcuts",
-									shortcutId: "app.go-to-file",
-									requestId: settingsRequestId.current,
-								});
-								setSettingsOpen(true);
+				run: () =>
+					window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT)),
+			},
+			...(
+				Object.entries(shortcutHandlers) as [
+					AppCommandId,
+					() => void | Promise<void>,
+				][]
+			).map(([command, run]) => ({
+				command,
+				enabled: () => getCommand(command).isEnabled(shortcutContext()),
+				run,
+			})),
+			{
+				shortcut: "CmdOrCtrl+P",
+				enabled: (event) => !event.repeat && !isAssignedShortcut(event),
+				run: () => {
+					const binding = getCommandBinding("app.go-to-file");
+					toast(
+						binding
+							? `Command palette can now be opened with ${formatShortcut(binding)}`
+							: "Command palette has no shortcut",
+						{
+							id: "command-p-shortcut-hint",
+							action: {
+								label: "Modify in settings",
+								onClick: () => {
+									settingsRequestId.current += 1;
+									setSettingsTarget({
+										page: "shortcuts",
+										shortcutId: "app.go-to-file",
+										requestId: settingsRequestId.current,
+									});
+									setSettingsOpen(true);
+								},
 							},
 						},
-					},
-				);
-			}
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	}, [openSearch, createNewFile, focusedSidebarPath]);
+					);
+				},
+			},
+		],
+		{ scope: "app" },
+	);
 
 	useEffect(() => {
 		let active = true;
@@ -675,87 +684,82 @@ function App() {
 		};
 	}, []);
 
-	useEffect(() => {
-		const unlisten = desktopApi.onOpenFile((path) => {
-			void loadPath(path);
+	useSubscription(desktopApi.onOpenFile, (path) => void loadPath(path));
+	useSubscription(desktopApi.onUndoDelete, () => {
+		void undoDelete().then((undone) => {
+			if (!undone) runEditCommand("undo");
 		});
-		return () => {
-			unlisten();
-		};
-	}, []);
+	});
+	useSubscription(desktopApi.onMenuEdit, runEditCommand);
+	useSubscription(desktopApi.onMenuZoom, runZoomCommand);
+	useSubscription(
+		desktopApi.onMenuCreateMarkdownFile,
+		() => void createNewFile(),
+	);
+	useSubscription(
+		desktopApi.onMenuCreateHtmlFile,
+		() => void createHtmlFile(focusedCreationFolder),
+	);
+	useSubscription(
+		desktopApi.onMenuCreateDiagramFile,
+		() => void createDiagramFile(focusedCreationFolder),
+	);
+	useSubscription(desktopApi.onMenuOpenFile, () => void openFilePicker());
+	useSubscription(
+		desktopApi.onMenuCreateWorkspace,
+		() => void createWorkspaceWithSidebar(),
+	);
+	useSubscription(
+		desktopApi.onMenuOpenFolder,
+		() => void openWorkspaceWithSidebar(),
+	);
+	useSubscription(desktopApi.onMenuOpenSettings, () => setSettingsOpen(true));
+	useSubscription(desktopApi.onMenuOpenChangelog, () => {
+		changeSettingsOpen(false);
+		void openChangelog();
+	});
+	useSubscription(
+		desktopApi.onMenuInstallHubbleSkills,
+		() => void installHubbleSkills(),
+	);
+	useSubscription(desktopApi.onMenuCopyAsMarkdown, () =>
+		setCopyAsMarkdownRequest((request) => request + 1),
+	);
+	useSubscription(desktopApi.onMenuShowWorkspaceSwitcher, () =>
+		setWorkspaceSwitcherOpen(true),
+	);
+	useSubscription(desktopApi.onMenuGoToFile, () => openSearch());
+	useSubscription(desktopApi.onMenuNewTab, () => openNewTabPage());
+	useSubscription(desktopApi.onMenuSyncWorkspace, () => void refreshFiles());
+	useSubscription(desktopApi.onMenuToggleTerminal, () => toggleTerminal());
+	useSubscription(desktopApi.onMenuGoBack, () => void goBack());
+	useSubscription(desktopApi.onMenuGoForward, () => void goForward());
+	useSubscription(desktopApi.onMenuCloseTab, () => void closeActiveTab());
+	useSubscription(
+		desktopApi.onMenuReopenClosedTab,
+		() => void reopenClosedTab(),
+	);
+	useSubscription(desktopApi.onMenuNextTab, () => void activateAdjacentTab(1));
+	useSubscription(
+		desktopApi.onMenuPreviousTab,
+		() => void activateAdjacentTab(-1),
+	);
+	useSubscription(desktopApi.onMenuExpandAllFolders, () =>
+		setAllSidebarFoldersExpanded(true),
+	);
+	useSubscription(desktopApi.onMenuCollapseAllFolders, () =>
+		setAllSidebarFoldersExpanded(false),
+	);
+	useSubscription(desktopApi.onMenuToggleSourceMode, () => {
+		const current = viewerStore.get();
+		if (!current.currentPath || !supportsSourceToggle(current.currentPath)) {
+			return;
+		}
+		setViewerMode(current.viewMode === "source" ? "rich" : "source");
+	});
 
-	useEffect(() => {
-		const disposers = [
-			desktopApi.onUndoDelete(() => {
-				void undoDelete().then((undone) => {
-					if (!undone) runEditCommand("undo");
-				});
-			}),
-			desktopApi.onMenuEdit(runEditCommand),
-			desktopApi.onMenuZoom(runZoomCommand),
-			desktopApi.onMenuCreateMarkdownFile(() => void createNewFile()),
-			desktopApi.onMenuCreateHtmlFile(
-				() => void createHtmlFile(focusedCreationFolder),
-			),
-			desktopApi.onMenuCreateDiagramFile(
-				() => void createDiagramFile(focusedCreationFolder),
-			),
-			desktopApi.onMenuOpenFile(() => void openFilePicker()),
-			desktopApi.onMenuCreateWorkspace(() => void createWorkspaceWithSidebar()),
-			desktopApi.onMenuOpenFolder(() => void openWorkspaceWithSidebar()),
-			desktopApi.onMenuOpenSettings(() => setSettingsOpen(true)),
-			desktopApi.onMenuOpenChangelog(() => {
-				changeSettingsOpen(false);
-				void openChangelog();
-			}),
-			desktopApi.onMenuInstallHubbleSkills(() => void installHubbleSkills()),
-			desktopApi.onMenuCopyAsMarkdown(() =>
-				setCopyAsMarkdownRequest((request) => request + 1),
-			),
-			desktopApi.onMenuShowWorkspaceSwitcher(() =>
-				setWorkspaceSwitcherOpen(true),
-			),
-			desktopApi.onMenuGoToFile(() => openSearch()),
-			desktopApi.onMenuNewTab(() => openNewTabPage()),
-			desktopApi.onMenuSyncWorkspace(() => void refreshFiles()),
-			desktopApi.onMenuToggleTerminal(() => toggleTerminal()),
-			desktopApi.onMenuGoBack(() => void goBack()),
-			desktopApi.onMenuGoForward(() => void goForward()),
-			desktopApi.onMenuCloseTab(() => void closeActiveTab()),
-			desktopApi.onMenuReopenClosedTab(() => void reopenClosedTab()),
-			desktopApi.onMenuNextTab(() => void activateAdjacentTab(1)),
-			desktopApi.onMenuPreviousTab(() => void activateAdjacentTab(-1)),
-			desktopApi.onMenuExpandAllFolders(() =>
-				setAllSidebarFoldersExpanded(true),
-			),
-			desktopApi.onMenuCollapseAllFolders(() =>
-				setAllSidebarFoldersExpanded(false),
-			),
-			desktopApi.onMenuToggleSourceMode(() => {
-				const current = viewerStore.get();
-				if (
-					!current.currentPath ||
-					!supportsSourceToggle(current.currentPath)
-				) {
-					return;
-				}
-				setViewerMode(current.viewMode === "source" ? "rich" : "source");
-			}),
-		];
-		return () => {
-			for (const dispose of disposers) dispose();
-		};
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	}, [openSearch, createNewFile, focusedCreationFolder, changeSettingsOpen]);
-
-	useEffect(() => {
-		// Window focus can fire in bursts when switching apps, so debounce the
-		// sidebar refresh and keep the editor interactive while it runs.
-		const dispose = desktopApi.onWindowFocus(() => refreshFilesDebounced());
-		return () => {
-			dispose();
-		};
-	}, []);
+	// Window focus can fire in bursts when switching apps.
+	useSubscription(desktopApi.onWindowFocus, refreshFilesDebounced);
 
 	useEffect(() => {
 		if (!workspacePath) return;
@@ -828,7 +832,7 @@ function App() {
 				launchWorkspacePath.length > 0
 			) {
 				await openWorkspace(launchWorkspacePath);
-				if (!isCompactWindow()) {
+				if (!isCompactWorkspace()) {
 					setSidebarOpen(true);
 				}
 				return;
@@ -843,8 +847,17 @@ function App() {
 
 	return (
 		<main
-			className="relative flex h-dvh flex-col bg-background text-foreground"
+			className={`relative h-dvh overflow-clip bg-background text-foreground ${!compact && !!tabs.activeTabId ? "grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)]" : "flex flex-col"}`}
 			onPointerDownCapture={(event) => {
+				if (
+					compact &&
+					rightOpen &&
+					event.target instanceof Element &&
+					!event.target.closest(
+						'[data-sidebar-panel="right"], [data-sidebar-portal="right"]',
+					)
+				)
+					closeSidebar("right");
 				if (
 					event.target instanceof Element &&
 					!event.target.closest(
@@ -858,46 +871,68 @@ function App() {
 				if (
 					!event.defaultPrevented &&
 					event.key === "Escape" &&
-					sidebarOpen &&
-					isCompactWindow()
+					(sidebarOpen || rightOpen) &&
+					isCompactWorkspace()
 				) {
 					event.preventDefault();
-					setSidebarOpen(false);
+					closeSidebar(rightOpen ? "right" : "left");
 				}
 			}}
 		>
+			<span
+				ref={observeWorkspaceLayout}
+				aria-hidden="true"
+				className="workspace-editor-space pointer-events-none absolute"
+				style={{
+					width: `max(0px, calc(100% - ${leftPresence.present ? layout.sidebarWidth : 0}px - ${rightPresence.present ? rightWidth : 0}px))`,
+				}}
+			>
+				<span className="workspace-layout-state" />
+			</span>
 			{showWelcome ? (
 				<div aria-hidden className="h-9 shrink-0 [-webkit-app-region:drag]" />
 			) : (
-				<WindowTitleBar
-					singleTab={!showTabStrip}
-					tabStripLeaving={showTabStrip && !wantsTabStrip}
-					allTabsOpen={allTabsOpen}
-					onAllTabsOpenChange={setAllTabsOpen}
-					showSidebarBadge={
-						!sidebarOpen &&
-						(showReadyCallout ||
-							whatsNewVersion !== null ||
-							telemetryConsent === "unset")
-					}
-					onNewTab={newTab}
-				>
-					{isFileOpen ? (
-						<FileInfoBar
-							scrollContainer={scrollContainerEl}
-							onNewTab={newTab}
-						/>
-					) : null}
-				</WindowTitleBar>
+				<div className={showTabStrip ? "col-span-2" : "min-w-0"}>
+					<WindowTitleBar
+						rightSidebarToggle={
+							tabs.activeTabId && !isFileOpen && !rightOpen
+								? rightSidebarToggle
+								: undefined
+						}
+						singleTab={!showTabStrip}
+						tabStripLeaving={showTabStrip && !wantsTabStrip}
+						allTabsOpen={allTabsOpen}
+						onAllTabsOpenChange={setAllTabsOpen}
+						showSidebarBadge={
+							!sidebarOpen &&
+							(showReadyCallout ||
+								whatsNewVersion !== null ||
+								telemetryConsent === "unset")
+						}
+						onNewTab={newTab}
+					>
+						{isFileOpen ? (
+							<FileInfoBar
+								scrollContainer={scrollContainerEl}
+								onNewTab={newTab}
+							/>
+						) : null}
+					</WindowTitleBar>
+				</div>
 			)}
-			{/* Compact windows anchor the sidebar overlay to the window instead. */}
-			<div className="relative -mt-px flex min-h-0 flex-1 overflow-hidden pt-px max-sm:static">
-				{/* Compact sidebar stays mounted while closed so it can slide out. */}
-				<div
+			{/* Compact workspaces anchor the sidebar overlay to the workspace root. */}
+			<div
+				className={`${compact ? "static" : "relative"} col-start-1 row-start-2 -mt-px flex min-h-0 min-w-0 flex-1 overflow-hidden pt-px`}
+			>
+				<SidebarVisibility
 					data-sidebar-overlay
-					aria-hidden={!sidebarOpen}
-					inert={!sidebarOpen}
-					className={`${sidebarOpen ? SIDEBAR_OVERLAY_SHOWN : SIDEBAR_OVERLAY_HIDDEN} ${SIDEBAR_OVERLAY}`}
+					onExited={leftPresence.onExited}
+					open={sidebarOpen}
+					overlay={compact}
+					side="left"
+					contentClassName={
+						compact ? "bg-sidebar shadow-overlay" : "bg-sidebar"
+					}
 				>
 					{compact ? <SidebarOverlayTitleRow /> : null}
 					<Sidebar
@@ -942,7 +977,7 @@ function App() {
 							) : undefined
 						}
 					/>
-				</div>
+				</SidebarVisibility>
 				<section
 					className={
 						terminalPosition === "right"
@@ -1005,6 +1040,13 @@ function App() {
 					<TerminalPanel />
 				</section>
 			</div>
+			{RightSidebar ? (
+				<RightSidebar
+					onExited={rightPresence.onExited}
+					fullHeight={!showTabStrip || compact}
+					onOpenSettings={openSkillsSettings}
+				/>
+			) : null}
 			<GlobalSearchPalette
 				open={searchOpen}
 				onOpenChange={changeSearchOpen}

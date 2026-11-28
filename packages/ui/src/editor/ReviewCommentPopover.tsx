@@ -6,6 +6,7 @@ import {
 	size,
 	type VirtualElement,
 } from "@floating-ui/dom";
+import { useEventListener } from "@hubble.md/core/events";
 import type { ReviewMarkAttrs, ReviewReply } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
 import type { Mark } from "@tiptap/pm/model";
@@ -368,10 +369,11 @@ export function ReviewCommentPopover({
 		setReplyDraft("");
 	};
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	useEffect(() => {
-		if (!editor) return;
-		const handleClick = (event: MouseEvent) => {
+	useEventListener(
+		!editor ? null : editor?.view.dom,
+		"click",
+		(event: MouseEvent) => {
+			if (!editor) return;
 			const target = event.target;
 			if (!(target instanceof HTMLElement)) return;
 			const markElement = target.closest('[data-review-type="reviewComment"]');
@@ -381,10 +383,8 @@ export function ReviewCommentPopover({
 				commentAtPosition(comments, position) ??
 				commentAtPosition(comments, position + 1);
 			if (comment) openThread(comment);
-		};
-		editor.view.dom.addEventListener("click", handleClick);
-		return () => editor.view.dom.removeEventListener("click", handleClick);
-	}, [comments, editor]);
+		},
+	);
 
 	// The gutter button supplies a block range; the toolbar supplies a selection.
 	const startNewCommentAt = (range: AnchorRange) => {
@@ -417,10 +417,11 @@ export function ReviewCommentPopover({
 	}));
 
 	// Commands arrive from the toolbar's list, which knows ids but not positions.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	useEffect(() => {
-		if (!editor) return;
-		const handleCommand = (event: Event) => {
+	useEventListener(
+		!editor ? null : "window",
+		REVIEW_THREAD_COMMAND_EVENT,
+		(event: Event) => {
+			if (!editor) return;
 			const { kind, id } = (event as CustomEvent<ReviewThreadCommand>).detail;
 			const comment = comments.find((entry) => entry.id === id);
 			if (!comment) return;
@@ -453,11 +454,8 @@ export function ReviewCommentPopover({
 				});
 			}
 			openThread(comment);
-		};
-		window.addEventListener(REVIEW_THREAD_COMMAND_EVENT, handleCommand);
-		return () =>
-			window.removeEventListener(REVIEW_THREAD_COMMAND_EVENT, handleCommand);
-	}, [comments, editor, viewportRef]);
+		},
+	);
 
 	// Anchored to the comment's live screen position, so it follows both the
 	// content growing under it and the viewport moving beneath it.
@@ -510,10 +508,10 @@ export function ReviewCommentPopover({
 		setActiveComment(null);
 	};
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	useEffect(() => {
-		if (!open) return;
-		const handlePointerDown = (event: PointerEvent) => {
+	useEventListener(
+		!open ? null : "document",
+		"pointerdown",
+		(event: PointerEvent) => {
 			const target = event.target;
 			if (!(target instanceof Node)) return;
 			if (popoverEl?.contains(target)) return;
@@ -524,19 +522,18 @@ export function ReviewCommentPopover({
 				return;
 			}
 			close();
-		};
-		const handleKeyDown = (event: KeyboardEvent) => {
+		},
+	);
+
+	useEventListener(
+		!open ? null : "document",
+		"keydown",
+		(event: KeyboardEvent) => {
 			if (event.key !== "Escape") return;
 			close();
 			editor?.commands.focus();
-		};
-		document.addEventListener("pointerdown", handlePointerDown);
-		document.addEventListener("keydown", handleKeyDown);
-		return () => {
-			document.removeEventListener("pointerdown", handlePointerDown);
-			document.removeEventListener("keydown", handleKeyDown);
-		};
-	}, [editor, open, popoverEl]);
+		},
+	);
 
 	const addComment = () => {
 		if (!editor || !anchorRange || !draft.trim()) return;

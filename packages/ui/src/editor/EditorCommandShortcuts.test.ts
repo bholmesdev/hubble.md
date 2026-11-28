@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 
+import { setCommandBindings } from "@hubble.md/commands";
 import {
 	InlineCodeExtension,
 	LinkExtension,
 	listExtensions,
-	setCommandBindings,
 } from "@hubble.md/editor";
 import { Editor } from "@tiptap/core";
 import { TaskItem } from "@tiptap/extension-list";

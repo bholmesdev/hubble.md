@@ -6,7 +6,7 @@ import {
 	isDefaultCommandBinding,
 	resolveCommandBinding,
 	sortCommandBinding,
-} from "@hubble.md/editor";
+} from "@hubble.md/commands";
 import { formatShortcut } from "@hubble.md/ui";
 import { isMac } from "keymatch";
 

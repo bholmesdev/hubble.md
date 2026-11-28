@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import type { AppCommandId } from "@hubble.md/editor";
+import type { AppCommandId } from "@hubble.md/commands";
 import {
 	Button,
 	commandReviewThread,
@@ -39,7 +39,6 @@ import {
 	relativeWorkspacePath,
 	supportsSourceToggle,
 } from "../lib/filePath";
-import { useCompactWindow } from "../lib/layout";
 import { revealFileLabel } from "../lib/revealFile";
 import {
 	deleteSidebarItems,
@@ -82,7 +81,6 @@ export function FileInfoBar({
 	const titlePath = filePathForTitlePreview(currentPath, titlePreview);
 	const reviewThreads = useStoreValue(reviewThreadsStore);
 	const renameRequest = useStoreValue(titleRenameRequestStore);
-	const compact = useCompactWindow();
 	const newTabTitle = useCommandShortcutLabel("New tab", "app.new-tab");
 	const showBorder = useSyncExternalStore(
 		(onChange) => {
@@ -118,17 +116,19 @@ export function FileInfoBar({
 		<div
 			key={currentPath ?? "empty"}
 			data-file-info-bar
-			className={`relative grid h-9 min-w-0 shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center overflow-hidden select-none ${onNewTab ? "px-2" : "px-3"} after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed ${showBorder ? "after:border-border" : "after:border-transparent"}`}
+			className={`@container/file-info relative grid h-9 min-w-0 shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center overflow-hidden select-none ${onNewTab ? "px-2" : "px-3"} after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed ${showBorder ? "after:border-border" : "after:border-transparent"}`}
 		>
 			<div
 				className="flex items-center pe-4"
 				style={{ paddingInlineStart: "var(--title-bar-start, 0px)" }}
 			>
-				{compact ? null : (
-					<div data-file-info-nav style={noDragStyle}>
-						<NavigationControls />
-					</div>
-				)}
+				<div
+					data-file-info-nav
+					className="hidden @min-[520px]/file-info:block"
+					style={noDragStyle}
+				>
+					<NavigationControls />
+				</div>
 			</div>
 			<div
 				data-file-info-title

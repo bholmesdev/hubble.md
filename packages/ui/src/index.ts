@@ -1,3 +1,4 @@
+export { useCommandBindings } from "@hubble.md/commands/react";
 export { AppShellFrame } from "./components/AppShellFrame";
 export { EditableFileTitle } from "./components/EditableFileTitle";
 export {
@@ -9,6 +10,7 @@ export {
 	type PaletteFileMatches,
 } from "./components/GlobalSearchPalette";
 export { NewNoteButton } from "./components/NewNoteButton";
+export { ResizableSidebar } from "./components/ResizableSidebar";
 export {
 	Sidebar,
 	type SidebarDeleteItem,
@@ -21,6 +23,7 @@ export {
 	type SidebarMoveItemInput,
 	type SidebarSortMode,
 } from "./components/Sidebar";
+export { SidebarVisibility } from "./components/SidebarVisibility";
 export {
 	TabStrip,
 	type TabStripItem,
@@ -70,6 +73,7 @@ export {
 	type ResizePointerContext,
 	useResizeSeparator,
 } from "./hooks/useResizeSeparator";
+export { useSidebarPresence } from "./hooks/useSidebarPresence";
 export {
 	COMMAND_PREFIX,
 	groupCommands,
@@ -84,10 +88,10 @@ export {
 export {
 	formatCommandShortcut,
 	formatShortcut,
-	useCommandBindings,
 	useCommandShortcut,
 	useCommandShortcutLabel,
 } from "./lib/shortcut";
+export { getSidebarWidth } from "./lib/sidebarWidth";
 export { Button, buttonVariants } from "./primitives/button";
 export { Input } from "./primitives/input";
 export { Modal } from "./primitives/modal";

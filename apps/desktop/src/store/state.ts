@@ -1,4 +1,4 @@
-import { setCommandBindings } from "@hubble.md/editor";
+import { setCommandBindings } from "@hubble.md/commands";
 import type { ReviewThread } from "@hubble.md/ui";
 import { store } from "@simplestack/store";
 import type { SpellcheckState, TelemetryConsent } from "../desktopApi/types";
@@ -181,7 +181,8 @@ export const uiStore = appStore.select("ui");
 export const workspacePathStore = workspaceStore.select("workspacePath");
 export const recentWorkspacesStore = workspaceStore.select("recentWorkspaces");
 export const currentPathStore = viewerStore.select("currentPath");
-export const sidebarOpenStore = uiStore.select("sidebarOpen");
+export const sidebarsStore = uiStore.select("sidebars");
+export const rightSidebarWidthStore = uiStore.select("rightSidebarWidth");
 export const sidebarViewStore = uiStore.select("sidebarView");
 export const switcherOpenStore = uiStore.select("isSwitcherOpen");
 export const terminalOpenStore = uiStore.select("isTerminalOpen");

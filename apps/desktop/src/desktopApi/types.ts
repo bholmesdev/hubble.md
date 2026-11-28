@@ -1,4 +1,4 @@
-import type { CommandBindings } from "@hubble.md/editor";
+import type { CommandBindings } from "@hubble.md/commands";
 import type { FileKind } from "../lib/filePath";
 import type { NotePreview } from "../lib/titleGeneration";
 import type { ThemePreference } from "../theme";

@@ -11,7 +11,7 @@ import {
 	getCommand,
 	getCommandBinding,
 	setCommandBindings,
-} from "@hubble.md/editor/commands";
+} from "@hubble.md/commands";
 import hubbleRuntime from "@hubble.md/runtime/global.js?raw";
 import htmlAppTheme from "@hubble.md/runtime/html-app-theme.css?raw";
 import tailwindRuntime from "@tailwindcss/browser?raw";

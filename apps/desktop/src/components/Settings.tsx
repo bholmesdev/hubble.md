@@ -2,12 +2,12 @@ import {
 	type CommandId,
 	findCommandBindingConflicts,
 	getCommand,
-	getCommandBinding,
 	resolveCommandBinding,
-} from "@hubble.md/editor";
+} from "@hubble.md/commands";
+import { useWindowCommands } from "@hubble.md/commands/react";
+import { useEventListener } from "@hubble.md/core/events";
 import { Button, formatShortcut, Input } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import { keymatch } from "keymatch";
 import {
 	type ReactNode,
 	type Ref,
@@ -309,19 +309,19 @@ function ShortcutSettings({
 	const groups = filterShortcutGroups(state.query, state.bindings);
 	const searchRef = useRef<HTMLInputElement>(null);
 
-	useEffect(() => {
-		if (!open || state.recordingId) return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			const binding = getCommandBinding("app.find");
-			if (!binding || !keymatch(event, binding)) return;
-			event.preventDefault();
-			event.stopPropagation();
-			scrollRef.current?.scrollTo({ top: 0 });
-			searchRef.current?.focus();
-		};
-		window.addEventListener("keydown", onKeyDown, true);
-		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, [open, scrollRef, state.recordingId]);
+	useWindowCommands(
+		[
+			{
+				command: "app.find",
+				run: (event) => {
+					event.stopPropagation();
+					scrollRef.current?.scrollTo({ top: 0 });
+					searchRef.current?.focus();
+				},
+			},
+		],
+		{ scope: "dialog", capture: true, enabled: open && !state.recordingId },
+	);
 
 	return (
 		<div className="p-4">
@@ -516,10 +516,11 @@ function useShortcutState(
 		};
 	}, [revealId, revealTarget, onRequestHandled]);
 
-	useEffect(() => {
-		if (!recordingId) return;
-
-		const record = (event: KeyboardEvent) => {
+	useEventListener(
+		!recordingId ? null : "window",
+		"keydown",
+		(event: KeyboardEvent) => {
+			if (!recordingId) return;
 			event.preventDefault();
 			event.stopPropagation();
 
@@ -552,22 +553,18 @@ function useShortcutState(
 			setShortcutBinding(recordingId, binding);
 			setErrors((current) => ({ ...current, [recordingId]: undefined }));
 			setRecordingId(null);
-		};
+		},
+		{ capture: true },
+	);
 
-		const onBlur = () => {
-			setErrors((current) => ({
-				...current,
-				[recordingId]:
-					"The operating system may have intercepted that shortcut. Press another combination or Escape.",
-			}));
-		};
-		window.addEventListener("keydown", record, true);
-		window.addEventListener("blur", onBlur);
-		return () => {
-			window.removeEventListener("keydown", record, true);
-			window.removeEventListener("blur", onBlur);
-		};
-	}, [recordingId]);
+	useEventListener(!recordingId ? null : "window", "blur", () => {
+		if (!recordingId) return;
+		setErrors((current) => ({
+			...current,
+			[recordingId]:
+				"The operating system may have intercepted that shortcut. Press another combination or Escape.",
+		}));
+	});
 
 	const clearError = (id: CommandId) =>
 		setErrors((current) => ({ ...current, [id]: undefined }));

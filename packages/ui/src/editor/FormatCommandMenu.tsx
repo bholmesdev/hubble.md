@@ -1,18 +1,12 @@
+import type { CommandBindings, CommandId } from "@hubble.md/commands";
 import {
-	type CommandBindings,
-	type CommandId,
-	getCommandBinding,
-} from "@hubble.md/editor";
+	useCommandBindings,
+	useWindowCommands,
+} from "@hubble.md/commands/react";
+import { useEventListener } from "@hubble.md/core/events";
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
-import { keymatch } from "keymatch";
-import {
-	type ComponentType,
-	type RefObject,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ComponentType, type RefObject, useRef, useState } from "react";
 import MingcuteBoldLine from "~icons/mingcute/bold-line";
 import MingcuteBorderHorizontalLine from "~icons/mingcute/border-horizontal-line";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
@@ -27,7 +21,7 @@ import MingcuteListOrderedLine from "~icons/mingcute/list-ordered-line";
 import MingcuteQuoteLeftLine from "~icons/mingcute/quote-left-line";
 import MingcuteStrikethroughLine from "~icons/mingcute/strikethrough-line";
 import MingcuteTextLine from "~icons/mingcute/text-line";
-import { formatCommandShortcut, useCommandBindings } from "../lib/shortcut";
+import { formatCommandShortcut } from "../lib/shortcut";
 import { cn } from "../lib/utils";
 import { useCommandMenuPosition } from "./commandMenuPosition";
 import {
@@ -217,66 +211,50 @@ export function FormatCommandMenu({
 		requestAnimationFrame(() => inputRef.current?.focus());
 	};
 
-	useEffect(
-		() => {
-			if (!editor) return;
-
-			const handleKeyDown = (event: KeyboardEvent) => {
-				if (open && event.key === "Escape") {
-					event.preventDefault();
+	useWindowCommands(
+		[
+			{
+				key: "Escape",
+				enabled: () => open,
+				run: (event) => {
 					event.stopImmediatePropagation();
 					closeMenu();
-					editor.commands.focus(undefined, { scrollIntoView: false });
-					return;
-				}
-				const binding = getCommandBinding("app.format-menu");
-				if (!binding || !keymatch(event, binding)) return;
-				if (!editor.isFocused && !open) return;
-				if (!open && editor.state.selection.empty) return;
-				event.preventDefault();
-				event.stopImmediatePropagation();
-				if (open) {
-					closeMenu();
-					return;
-				}
-				openMenu();
-			};
-			const handlePointerDown = (event: PointerEvent) => {
-				if (!open) return;
-				const target = event.target;
-				if (!(target instanceof Node)) return;
-				if (menuRef.current?.contains(target)) return;
-				hideMenu();
-				editor.commands.clearFrozenSelection();
-			};
-
-			window.addEventListener("keydown", handleKeyDown, true);
-			window.addEventListener("pointerdown", handlePointerDown, true);
-			return () => {
-				window.removeEventListener("keydown", handleKeyDown, true);
-				window.removeEventListener("pointerdown", handlePointerDown, true);
-			};
-		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-		[closeMenu, editor, hideMenu, open, openMenu],
+					editor?.commands.focus(undefined, { scrollIntoView: false });
+				},
+			},
+			{
+				command: "app.format-menu",
+				enabled: () =>
+					open || Boolean(editor?.isFocused && !editor.state.selection.empty),
+				run: (event) => {
+					event.stopImmediatePropagation();
+					if (open) closeMenu();
+					else openMenu();
+				},
+			},
+		],
+		{ scope: "editor", capture: true, enabled: Boolean(editor) },
 	);
 
-	useEffect(
-		() => {
+	useEventListener(
+		!editor ? null : "window",
+		"pointerdown",
+		(event: PointerEvent) => {
 			if (!editor) return;
-			const handleOpenRequest = () => openMenu();
-			window.addEventListener(
-				OPEN_FORMAT_COMMAND_MENU_EVENT,
-				handleOpenRequest,
-			);
-			return () =>
-				window.removeEventListener(
-					OPEN_FORMAT_COMMAND_MENU_EVENT,
-					handleOpenRequest,
-				);
+			if (!open) return;
+			const target = event.target;
+			if (!(target instanceof Node)) return;
+			if (menuRef.current?.contains(target)) return;
+			hideMenu();
+			editor.commands.clearFrozenSelection();
 		},
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes the render-local callback.
-		[editor, openMenu],
+		{ capture: true },
+	);
+
+	useEventListener(
+		!editor ? null : "window",
+		OPEN_FORMAT_COMMAND_MENU_EVENT,
+		() => openMenu(),
 	);
 
 	useCommandMenuPosition({

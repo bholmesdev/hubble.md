@@ -97,7 +97,7 @@ describe("desktop savePathContent", () => {
 		});
 		const { resetShortcutBindings, setShortcutBinding, shortcutBindingsStore } =
 			await loadStoreActions(api, persisted);
-		const { getCommandBinding } = await import("@hubble.md/editor");
+		const { getCommandBinding } = await import("@hubble.md/commands");
 		const { STORAGE_KEY } = await import("./persistence");
 
 		expect(shortcutBindingsStore.get()).toEqual({
