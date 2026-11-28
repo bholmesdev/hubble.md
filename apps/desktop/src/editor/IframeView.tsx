@@ -1,7 +1,7 @@
 import { listen } from "@hubble.md/core/events";
 import { hasMarkdownExtension, withMarkdownExtension } from "@hubble.md/editor";
 import type { CSSProperties } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { z } from "zod/v4";
 import { desktopApi } from "../desktopApi";
 import {
@@ -112,9 +112,10 @@ export function IframeView({
 	const [token] = useState(() => crypto.randomUUID());
 	const [error, setError] = useState<string | null>(null);
 
-	useEffect(() => {
-		onError?.(error);
-	}, [error, onError]);
+	const reportError = (message: string | null) => {
+		setError(message);
+		onError?.(message);
+	};
 
 	const attachIframe = (iframe: HTMLIFrameElement | null) => {
 		if (!iframe) return;
@@ -164,8 +165,8 @@ export function IframeView({
 			src={src}
 			style={style}
 			width="100%"
-			onError={() => setError("Failed to load iframe.")}
-			onLoad={() => setError(null)}
+			onError={() => reportError("Failed to load iframe.")}
+			onLoad={() => reportError(null)}
 		/>
 	);
 }
