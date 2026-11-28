@@ -313,7 +313,6 @@ function ShortcutSettings({
 		[
 			{
 				command: "app.find",
-				enabled: () => open && !state.recordingId,
 				run: (event) => {
 					event.stopPropagation();
 					scrollRef.current?.scrollTo({ top: 0 });
@@ -321,7 +320,7 @@ function ShortcutSettings({
 				},
 			},
 		],
-		{ capture: true, enabled: open && !state.recordingId },
+		{ scope: "dialog", capture: true, enabled: open && !state.recordingId },
 	);
 
 	return (

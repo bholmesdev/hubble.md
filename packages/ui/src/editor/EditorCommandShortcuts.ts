@@ -1,4 +1,5 @@
-import { type EditorCommandId, getCommandBinding } from "@hubble.md/editor";
+import { matchesCommandShortcut } from "@hubble.md/core/commands";
+import type { EditorCommandId } from "@hubble.md/editor";
 import { Extension } from "@tiptap/core";
 import { Blockquote } from "@tiptap/extension-blockquote";
 import { Bold } from "@tiptap/extension-bold";
@@ -6,7 +7,6 @@ import { Heading } from "@tiptap/extension-heading";
 import { Italic } from "@tiptap/extension-italic";
 import { Plugin } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
-import { keymatch } from "keymatch";
 
 const withoutShortcuts = { addKeyboardShortcuts: () => ({}) };
 
@@ -86,8 +86,7 @@ export const EditorCommandShortcuts = Extension.create({
 				props: {
 					handleKeyDown: (_view, event) => {
 						for (const id of editorCommandIds) {
-							const binding = getCommandBinding(id);
-							if (binding && keymatch(event, binding)) return run(id);
+							if (matchesCommandShortcut(event, id)) return run(id);
 						}
 						return false;
 					},

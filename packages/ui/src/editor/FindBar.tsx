@@ -74,25 +74,29 @@ export function FindBar({ editor }: { editor: Editor | null }) {
 		});
 	};
 
-	useWindowCommands([
-		{ key: "Escape", enabled: () => open, run: close },
-		{
-			shortcut: "CmdOrCtrl+Alt+f",
-			enabled: () => Boolean(editor?.isEditable && (editor.isFocused || open)),
-			run: () => {
-				if (open) toggleReplace(true);
-				else {
-					setReplaceOpen(true);
-					openFind();
-				}
+	useWindowCommands(
+		[
+			{ key: "Escape", enabled: () => open, run: close },
+			{
+				shortcut: "CmdOrCtrl+Alt+f",
+				enabled: () =>
+					Boolean(editor?.isEditable && (editor.isFocused || open)),
+				run: () => {
+					if (open) toggleReplace(true);
+					else {
+						setReplaceOpen(true);
+						openFind();
+					}
+				},
 			},
-		},
-		{
-			command: "app.find",
-			enabled: () => Boolean(editor?.isFocused || open),
-			run: openFind,
-		},
-	]);
+			{
+				command: "app.find",
+				enabled: () => Boolean(editor?.isFocused || open),
+				run: openFind,
+			},
+		],
+		{ scope: "editor" },
+	);
 
 	if (!editor || !open) return null;
 

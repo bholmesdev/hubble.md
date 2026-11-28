@@ -15,9 +15,8 @@ import {
 	useSensor,
 	useSensors,
 } from "@dnd-kit/core";
+import { matchesCommandShortcut } from "@hubble.md/core/commands";
 import { useEventListener } from "@hubble.md/core/events";
-import { getCommandBinding } from "@hubble.md/editor";
-import { keymatch } from "keymatch";
 import {
 	type CSSProperties,
 	forwardRef,
@@ -720,11 +719,9 @@ export function Sidebar({
 		for (const folderId of actionable.folders) onDeleteFolder?.(folderId);
 	};
 	const handleTreeKeyDown = (event: React.KeyboardEvent) => {
-		const deleteBinding = getCommandBinding("app.delete");
 		if (
 			!isEditableEventTarget(event.target) &&
-			deleteBinding &&
-			keymatch(event.nativeEvent, deleteBinding)
+			matchesCommandShortcut(event.nativeEvent, "app.delete")
 		) {
 			const focusedRow = focusedIndex === null ? null : rows[focusedIndex];
 			const focusedKey = focusedRow ? sidebarRowKey(focusedRow) : null;

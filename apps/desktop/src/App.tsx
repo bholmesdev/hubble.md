@@ -1,11 +1,11 @@
-import { useEventListener } from "@hubble.md/core/events";
+import {
+	isAssignedShortcut,
+	useWindowCommands,
+} from "@hubble.md/core/commands";
 import {
 	type AppCommandId,
-	commandRegistry,
 	getCommand,
 	getCommandBinding,
-	getCommandBindings,
-	resolveCommandBinding,
 	wikiDisplayNameForTarget,
 } from "@hubble.md/editor";
 import {
@@ -24,7 +24,6 @@ import {
 	type WikiTarget,
 } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import { keymatch } from "keymatch";
 import {
 	useEffect,
 	useLayoutEffect,
@@ -559,20 +558,13 @@ function App() {
 		setFocusedSidebarItem(null);
 	}
 
-	useEventListener("window", "keydown", async (event: KeyboardEvent) => {
-		if (event.defaultPrevented) return;
-		const formatBinding = getCommandBinding("app.format-menu");
-		if (formatBinding && keymatch(event, formatBinding)) {
-			const editor = getActiveEditor();
-			if (editor?.isFocused && !editor.state.selection.empty) return;
-			event.preventDefault();
-			window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT));
-			return;
-		}
-		const currentPath = focusedSidebarPath ?? viewerStore.get().currentPath;
+	const shortcutPath = () =>
+		focusedSidebarPath ?? viewerStore.get().currentPath;
+	const shortcutContext = () => {
+		const currentPath = shortcutPath();
 		// Chat targets the note open in the viewer, not the sidebar focus.
 		const viewerPath = viewerStore.get().currentPath;
-		const context = {
+		return {
 			hasCurrentFile: Boolean(currentPath && !isVirtualPath(currentPath)),
 			hasEditableFile: Boolean(
 				viewerPath && !isVirtualPath(viewerPath) && isEditableFile(viewerPath),
@@ -581,78 +573,82 @@ function App() {
 			canGoBack: canGoBack(),
 			canGoForward: canGoForward(),
 		};
-		const handlers: Partial<Record<AppCommandId, () => void | Promise<void>>> =
+	};
+	const shortcutHandlers = {
+		"app.go-back": goBack,
+		"app.go-forward": goForward,
+		"app.new-file": createNewFile,
+		"app.settings": () => setSettingsOpen(true),
+		"app.open-recent": () => setWorkspaceSwitcherOpen(true),
+		"app.go-to-file": () => openSearch(),
+		"app.new-tab": () => openNewTabPage(),
+		"app.all-tabs": () => setAllTabsOpen((open) => !open),
+		"app.new-workspace": createWorkspaceWithSidebar,
+		"app.open-folder": openWorkspaceWithSidebar,
+		"app.open-file": openFilePicker,
+		"app.copy-path": () => copyFilePath(shortcutPath()),
+		"app.reveal": () => revealPath(shortcutPath()),
+		"app.chat-about-note": requestChatAboutNote,
+		"app.toggle-sidebar": () => {
+			const opening = !uiStore.get().sidebarOpen;
+			setSidebarOpen(opening);
+			if (opening) requestAnimationFrame(() => focusSidebarNav());
+		},
+		"app.show-folders": () => showSidebarView("folders"),
+		"app.show-inbox": () => showSidebarView("inbox"),
+	} satisfies Partial<Record<AppCommandId, () => void | Promise<void>>>;
+
+	useWindowCommands(
+		[
 			{
-				"app.go-back": goBack,
-				"app.go-forward": goForward,
-				"app.new-file": createNewFile,
-				"app.settings": () => setSettingsOpen(true),
-				"app.open-recent": () => setWorkspaceSwitcherOpen(true),
-				"app.go-to-file": () => openSearch(),
-				"app.new-tab": () => openNewTabPage(),
-				"app.all-tabs": () => setAllTabsOpen((open) => !open),
-				"app.new-workspace": createWorkspaceWithSidebar,
-				"app.open-folder": openWorkspaceWithSidebar,
-				"app.open-file": openFilePicker,
-				"app.copy-path": () => copyFilePath(currentPath),
-				"app.reveal": () => revealPath(currentPath),
-				"app.chat-about-note": requestChatAboutNote,
-				"app.toggle-sidebar": () => {
-					const opening = !uiStore.get().sidebarOpen;
-					setSidebarOpen(opening);
-					if (opening) requestAnimationFrame(() => focusSidebarNav());
+				command: "app.format-menu",
+				enabled: () => {
+					const editor = getActiveEditor();
+					return !editor?.isFocused || editor.state.selection.empty;
 				},
-				"app.show-folders": () => showSidebarView("folders"),
-				"app.show-inbox": () => showSidebarView("inbox"),
-			};
-		for (const [id, handler] of Object.entries(handlers) as [
-			AppCommandId,
-			() => void | Promise<void>,
-		][]) {
-			const command = getCommand(id);
-			const binding = getCommandBinding(id);
-			if (binding && keymatch(event, binding) && command.isEnabled(context)) {
-				event.preventDefault();
-				await handler();
-				return;
-			}
-		}
-		// The palette's binding can claim Cmd-P even when unavailable here; editor commands can too.
-		if (
-			!event.repeat &&
-			keymatch(event, "CmdOrCtrl+P") &&
-			!Object.keys(commandRegistry).some((id) => {
-				const binding = resolveCommandBinding(
-					id as keyof typeof commandRegistry,
-					getCommandBindings(),
-				);
-				return binding && keymatch(event, binding);
-			})
-		) {
-			event.preventDefault();
-			const binding = getCommandBinding("app.go-to-file");
-			toast(
-				binding
-					? `Command palette can now be opened with ${formatShortcut(binding)}`
-					: "Command palette has no shortcut",
-				{
-					id: "command-p-shortcut-hint",
-					action: {
-						label: "Modify in settings",
-						onClick: () => {
-							settingsRequestId.current += 1;
-							setSettingsTarget({
-								page: "shortcuts",
-								shortcutId: "app.go-to-file",
-								requestId: settingsRequestId.current,
-							});
-							setSettingsOpen(true);
+				run: () =>
+					window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT)),
+			},
+			...(
+				Object.entries(shortcutHandlers) as [
+					AppCommandId,
+					() => void | Promise<void>,
+				][]
+			).map(([command, run]) => ({
+				command,
+				enabled: () => getCommand(command).isEnabled(shortcutContext()),
+				run,
+			})),
+			{
+				shortcut: "CmdOrCtrl+P",
+				enabled: (event) => !event.repeat && !isAssignedShortcut(event),
+				run: () => {
+					const binding = getCommandBinding("app.go-to-file");
+					toast(
+						binding
+							? `Command palette can now be opened with ${formatShortcut(binding)}`
+							: "Command palette has no shortcut",
+						{
+							id: "command-p-shortcut-hint",
+							action: {
+								label: "Modify in settings",
+								onClick: () => {
+									settingsRequestId.current += 1;
+									setSettingsTarget({
+										page: "shortcuts",
+										shortcutId: "app.go-to-file",
+										requestId: settingsRequestId.current,
+									});
+									setSettingsOpen(true);
+								},
+							},
 						},
-					},
+					);
 				},
-			);
-		}
-	});
+			},
+		],
+		{ scope: "app" },
+	);
 
 	useEffect(() => {
 		let active = true;

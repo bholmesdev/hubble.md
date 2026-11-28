@@ -1,12 +1,8 @@
+import { useWindowCommands } from "@hubble.md/core/commands";
 import { useEventListener } from "@hubble.md/core/events";
-import {
-	type CommandBindings,
-	type CommandId,
-	getCommandBinding,
-} from "@hubble.md/editor";
+import type { CommandBindings, CommandId } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
-import { keymatch } from "keymatch";
 import { type ComponentType, type RefObject, useRef, useState } from "react";
 import MingcuteBoldLine from "~icons/mingcute/bold-line";
 import MingcuteBorderHorizontalLine from "~icons/mingcute/border-horizontal-line";
@@ -212,31 +208,29 @@ export function FormatCommandMenu({
 		requestAnimationFrame(() => inputRef.current?.focus());
 	};
 
-	useEventListener(
-		!editor ? null : "window",
-		"keydown",
-		(event: KeyboardEvent) => {
-			if (!editor) return;
-			if (open && event.key === "Escape") {
-				event.preventDefault();
-				event.stopImmediatePropagation();
-				closeMenu();
-				editor.commands.focus(undefined, { scrollIntoView: false });
-				return;
-			}
-			const binding = getCommandBinding("app.format-menu");
-			if (!binding || !keymatch(event, binding)) return;
-			if (!editor.isFocused && !open) return;
-			if (!open && editor.state.selection.empty) return;
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			if (open) {
-				closeMenu();
-				return;
-			}
-			openMenu();
-		},
-		{ capture: true },
+	useWindowCommands(
+		[
+			{
+				key: "Escape",
+				enabled: () => open,
+				run: (event) => {
+					event.stopImmediatePropagation();
+					closeMenu();
+					editor?.commands.focus(undefined, { scrollIntoView: false });
+				},
+			},
+			{
+				command: "app.format-menu",
+				enabled: () =>
+					open || Boolean(editor?.isFocused && !editor.state.selection.empty),
+				run: (event) => {
+					event.stopImmediatePropagation();
+					if (open) closeMenu();
+					else openMenu();
+				},
+			},
+		],
+		{ scope: "editor", capture: true, enabled: Boolean(editor) },
 	);
 
 	useEventListener(

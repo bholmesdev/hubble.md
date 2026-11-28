@@ -5,10 +5,10 @@ import {
 	shift,
 	type VirtualElement,
 } from "@floating-ui/dom";
+import { useWindowCommands } from "@hubble.md/core/commands";
 import { useEventListener } from "@hubble.md/core/events";
 import {
 	getActiveLinkRange,
-	getCommandBinding,
 	wikiDisplayNameForTarget,
 } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
@@ -1039,19 +1039,22 @@ export function LinkPopover({
 		{ capture: true },
 	);
 
-	useEventListener(
-		machineState.mode !== "creating" && machineState.mode !== "actions"
-			? null
-			: "window",
-		"keydown",
-		(event: KeyboardEvent) => {
-			if (document.activeElement !== inputRef.current) return;
-			const binding = getCommandBinding("app.go-to-file");
-			if (!binding || !keymatch(event, binding)) return;
-			event.preventDefault();
-			event.stopPropagation();
+	useWindowCommands(
+		[
+			{
+				command: "app.go-to-file",
+				enabled: () =>
+					inputRef.current !== null &&
+					document.activeElement === inputRef.current,
+				run: (event) => event.stopPropagation(),
+			},
+		],
+		{
+			scope: "editor",
+			capture: true,
+			enabled:
+				machineState.mode === "creating" || machineState.mode === "actions",
 		},
-		{ capture: true },
 	);
 
 	// ── Keyboard: creating mode ─────────────────────────────────────
