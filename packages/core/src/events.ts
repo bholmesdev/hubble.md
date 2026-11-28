@@ -49,10 +49,10 @@ export function useEventListener<Name extends string>(
 	}, [target, name, capture, passive]);
 }
 
-export function useSubscription<Value>(
-	subscribe: (listener: (value: Value) => void) => () => void,
-	handle: (value: Value) => void,
+export function useSubscription<Value, Result = void>(
+	subscribe: ((listener: (value: Value) => Result) => () => void) | null,
+	handle: (value: Value) => Result,
 ) {
 	const onValue = useEffectEvent(handle);
-	useEffect(() => subscribe((value) => onValue(value)), [subscribe]);
+	useEffect(() => subscribe?.((value) => onValue(value)), [subscribe]);
 }

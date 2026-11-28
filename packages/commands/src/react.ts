@@ -1,6 +1,6 @@
-import { listen } from "@hubble.md/core/events";
+import { listen, useSubscription } from "@hubble.md/core/events";
 import { keymatch } from "keymatch";
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import {
 	type CommandId,
 	commandRegistry,
@@ -47,7 +47,11 @@ export function useWindowCommands(
 		enabled = true,
 	}: { scope: Scope; capture?: boolean; enabled?: boolean },
 ) {
-	const dispatch = useEffectEvent((event: KeyboardEvent) => {
+	const register = useCallback(
+		(run: Registration) => subscribe(scope, capture, run),
+		[scope, capture],
+	);
+	useSubscription(enabled ? register : null, (event) => {
 		for (const command of commands) {
 			if (!matches(event, command) || command.enabled?.(event) === false)
 				continue;
@@ -57,11 +61,6 @@ export function useWindowCommands(
 		}
 		return false;
 	});
-
-	useEffect(() => {
-		if (!enabled) return;
-		return subscribe(scope, capture, (event) => dispatch(event));
-	}, [scope, capture, enabled]);
 }
 
 export function matchesCommandShortcut(

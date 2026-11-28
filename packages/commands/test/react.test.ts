@@ -12,16 +12,21 @@ it("shares one native listener per phase until its last command unregisters", as
 	const root = createRoot(host);
 	const add = vi.spyOn(window, "addEventListener");
 	const remove = vi.spyOn(window, "removeEventListener");
-	const commands = [{ key: "F8", run: vi.fn() }];
+	const originalRun = vi.fn();
 	const capture = { key: "capture", capture: true };
 	const bubble = { key: "bubble", capture: false };
 
-	function Shortcut({ capture }: { capture: boolean }) {
-		useWindowCommands(commands, { scope: "app", capture });
+	type ShortcutProps = {
+		capture: boolean;
+		enabled?: boolean;
+		run?: () => void;
+	};
+	function Shortcut({ capture, enabled, run = originalRun }: ShortcutProps) {
+		useWindowCommands([{ key: "F8", run }], { scope: "app", capture, enabled });
 		return null;
 	}
 
-	const render = (...shortcuts: (typeof capture)[]) =>
+	const render = (...shortcuts: (ShortcutProps & { key: string })[]) =>
 		act(() =>
 			root.render(
 				createElement(
@@ -59,6 +64,21 @@ it("shares one native listener per phase until its last command unregisters", as
 		expect(listeners(remove.mock.calls)).toEqual(attached);
 		await render(bubble);
 		expect(listeners(add.mock.calls)).toHaveLength(3);
+
+		const currentRun = vi.fn();
+		await render({ ...bubble, run: currentRun });
+		window.dispatchEvent(new KeyboardEvent("keydown", { key: "F8" }));
+		expect(currentRun).toHaveBeenCalledOnce();
+		expect(originalRun).not.toHaveBeenCalled();
+		expect(listeners(add.mock.calls)).toHaveLength(3);
+
+		await render({ ...bubble, capture: true });
+		const active = listeners(add.mock.calls).at(-1);
+		expect(active?.capture).toBe(true);
+		expect(listeners(remove.mock.calls).at(-1)?.capture).toBe(false);
+		await render({ ...bubble, capture: true, enabled: false });
+		expect(listeners(remove.mock.calls).at(-1)).toEqual(active);
+		expect(listeners(add.mock.calls)).toHaveLength(4);
 	} finally {
 		await act(() => root.unmount());
 		add.mockRestore();
