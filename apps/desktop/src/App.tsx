@@ -12,6 +12,7 @@ import { wikiDisplayNameForTarget } from "@hubble.md/editor";
 import {
 	Button,
 	classifyHref,
+	copyActiveSelectionAsMarkdown,
 	EditorView,
 	formatShortcut,
 	GlobalSearchPalette,
@@ -179,6 +180,10 @@ function showSidebarView(view: SidebarView) {
 	if (toggleSidebarView(view)) requestAnimationFrame(() => focusSidebarNav());
 }
 
+function copyMarkdown() {
+	return copyActiveSelectionAsMarkdown(() => toast.success("Markdown copied"));
+}
+
 async function copyFilePath(path: string | null) {
 	if (!path) return;
 	await copyText(path, "File path");
@@ -271,7 +276,6 @@ function App() {
 		if (!open) setSettingsTarget(undefined);
 	};
 	const [allTabsOpen, setAllTabsOpen] = useState(false);
-	const [copyAsMarkdownRequest, setCopyAsMarkdownRequest] = useState(0);
 	const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(
 		null,
 	);
@@ -390,8 +394,7 @@ function App() {
 		{
 			createNewFile,
 			openSettings: () => setSettingsOpen(true),
-			requestCopyAsMarkdown: () =>
-				setCopyAsMarkdownRequest((request) => request + 1),
+			requestCopyAsMarkdown: copyMarkdown,
 			focusSidebar: focusSidebarNav,
 			openNewTab: () => openNewTabPage(),
 			toggleAllTabs: () => setAllTabsOpen((open) => !open),
@@ -701,9 +704,7 @@ function App() {
 		desktopApi.onMenuInstallHubbleSkills,
 		() => void installHubbleSkills(),
 	);
-	useSubscription(desktopApi.onMenuCopyAsMarkdown, () =>
-		setCopyAsMarkdownRequest((request) => request + 1),
-	);
+	useSubscription(desktopApi.onMenuCopyAsMarkdown, copyMarkdown);
 	useSubscription(desktopApi.onMenuShowWorkspaceSwitcher, () =>
 		setWorkspaceSwitcherOpen(true),
 	);
@@ -926,7 +927,6 @@ function App() {
 											path={state.currentPath}
 											content={state.content}
 											undoableUpdate={state.undoableUpdate}
-											copyAsMarkdownRequest={copyAsMarkdownRequest}
 											viewMode={state.viewMode}
 											spellcheckStatus={spellcheckStatus}
 											onOpenSettings={openSkillsSettings}
@@ -966,7 +966,6 @@ function DocumentViewer({
 	path,
 	content,
 	undoableUpdate,
-	copyAsMarkdownRequest,
 	viewMode,
 	spellcheckStatus,
 	onScrollContainerChange,
@@ -976,7 +975,6 @@ function DocumentViewer({
 	path: string;
 	content: string;
 	undoableUpdate?: string;
-	copyAsMarkdownRequest: number;
 	viewMode: ViewMode;
 	spellcheckStatus?: SpellcheckStatus | null;
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
@@ -1086,7 +1084,6 @@ function DocumentViewer({
 			documentId={documentId}
 			initialMarkdown={content}
 			undoableUpdate={undoableUpdate}
-			copyAsMarkdownRequest={copyAsMarkdownRequest}
 			spellcheckStatus={spellcheckStatus}
 			onScrollContainerChange={onScrollContainerChange}
 		/>
@@ -1168,7 +1165,6 @@ function MarkdownEditor({
 	undoableUpdate,
 	documentId,
 	initialMarkdown,
-	copyAsMarkdownRequest,
 	spellcheckStatus,
 	onScrollContainerChange,
 }: {
@@ -1176,7 +1172,6 @@ function MarkdownEditor({
 	documentId: string;
 	initialMarkdown: string;
 	undoableUpdate?: string;
-	copyAsMarkdownRequest: number;
 	spellcheckStatus?: SpellcheckStatus | null;
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
 }) {
@@ -1240,7 +1235,6 @@ function MarkdownEditor({
 			onLocalChange={updateEditorContent}
 			onSave={savePathContent}
 			onScrollContainerChange={onScrollContainerChange}
-			copyAsMarkdownRequest={copyAsMarkdownRequest}
 			onOpenExternalLink={openExternalLink}
 			onOpenWikiLink={(target) =>
 				void loadPath(

@@ -6,7 +6,6 @@ import { keymatch } from "keymatch";
 import {
 	type ComponentType,
 	type CSSProperties,
-	useEffect,
 	useRef,
 	useState,
 } from "react";
@@ -204,7 +203,6 @@ export function SelectionFormattingToolbar({
 	// revision on every relevant change so the button highlights stay current
 	// even when the toolbar's position does not move.
 	const [, setRevision] = useState(0);
-	const [toolbarEl, setToolbarEl] = useState<HTMLDivElement | null>(null);
 	// Show everything until the viewport has been measured.
 	const [viewportWidth, setViewportWidth] = useState(Number.POSITIVE_INFINITY);
 	const shownGroups = fittingGroups(viewportWidth, Boolean(onComment));
@@ -218,8 +216,8 @@ export function SelectionFormattingToolbar({
 		},
 	);
 
-	useEffect(() => {
-		if (!editor) return;
+	const attachToolbar = (toolbarEl: HTMLDivElement | null) => {
+		if (!editor || !toolbarEl) return;
 		let pointerDown = false;
 		let showTimer: number | null = null;
 		let pointerUpTimer: number | null = null;
@@ -239,7 +237,7 @@ export function SelectionFormattingToolbar({
 		};
 
 		const positionToolbar = () => {
-			if (!viewport || !toolbarEl) return;
+			if (!viewport) return;
 
 			const reference = editorFloatingReference(
 				editor,
@@ -369,13 +367,13 @@ export function SelectionFormattingToolbar({
 			viewport?.removeEventListener("scroll", handleUpdate);
 			window.removeEventListener("resize", handleUpdate);
 		};
-	}, [editor, viewport, toolbarEl]);
+	};
 
 	if (!editor) return null;
 
 	return (
 		<div
-			ref={setToolbarEl}
+			ref={attachToolbar}
 			role="toolbar"
 			aria-label="Text formatting"
 			aria-hidden={!open}
