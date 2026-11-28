@@ -1,4 +1,7 @@
-import { type CommandBindings, cleanCommandBindings } from "@hubble.md/editor";
+import {
+	type CommandBindings,
+	cleanCommandBindings,
+} from "@hubble.md/commands";
 import { z } from "zod";
 import { pathEquals } from "../lib/filePath";
 import type { ThemePreference } from "../theme";

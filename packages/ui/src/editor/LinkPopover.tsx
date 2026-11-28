@@ -5,7 +5,7 @@ import {
 	shift,
 	type VirtualElement,
 } from "@floating-ui/dom";
-import { useWindowCommands } from "@hubble.md/core/commands";
+import { useWindowCommands } from "@hubble.md/commands/react";
 import { useEventListener } from "@hubble.md/core/events";
 import {
 	getActiveLinkRange,

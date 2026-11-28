@@ -1,12 +1,13 @@
+import { keymatch } from "keymatch";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import {
 	type CommandId,
 	commandRegistry,
 	getCommandBinding,
 	getCommandBindings,
 	resolveCommandBinding,
-} from "@hubble.md/editor";
-import { keymatch } from "keymatch";
-import { useEffect, useEffectEvent } from "react";
+	subscribeCommandBindings,
+} from "./registry.js";
 
 type KeyCommand = (
 	| { command: CommandId }
@@ -21,6 +22,14 @@ type KeyCommand = (
 const scopeOrder = ["dialog", "editor", "app"] as const;
 type Scope = (typeof scopeOrder)[number];
 type Registration = (event: KeyboardEvent) => boolean;
+
+export function useCommandBindings() {
+	return useSyncExternalStore(
+		subscribeCommandBindings,
+		getCommandBindings,
+		getCommandBindings,
+	);
+}
 
 export function useWindowCommands(
 	commands: readonly KeyCommand[],

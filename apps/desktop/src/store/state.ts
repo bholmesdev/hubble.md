@@ -1,4 +1,4 @@
-import { setCommandBindings } from "@hubble.md/editor";
+import { setCommandBindings } from "@hubble.md/commands";
 import type { ReviewThread } from "@hubble.md/ui";
 import { store } from "@simplestack/store";
 import type { SpellcheckState, TelemetryConsent } from "../desktopApi/types";

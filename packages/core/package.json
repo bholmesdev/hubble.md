@@ -4,10 +4,6 @@
 	"private": true,
 	"type": "module",
 	"exports": {
-		"./commands": {
-			"types": "./dist/commands.d.ts",
-			"default": "./dist/commands.js"
-		},
 		"./events": {
 			"types": "./dist/events.d.ts",
 			"default": "./dist/events.js"
@@ -18,10 +14,6 @@
 		"dev": "tsc -p tsconfig.json --watch",
 		"test": "vitest run",
 		"typecheck": "tsc -p tsconfig.json --noEmit"
-	},
-	"dependencies": {
-		"@hubble.md/editor": "workspace:*",
-		"keymatch": "^1.0.5"
 	},
 	"peerDependencies": {
 		"react": "^19.2.0"

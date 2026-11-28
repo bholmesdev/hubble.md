@@ -1,13 +1,13 @@
 import {
-	isAssignedShortcut,
-	useWindowCommands,
-} from "@hubble.md/core/commands";
-import {
 	type AppCommandId,
 	getCommand,
 	getCommandBinding,
-	wikiDisplayNameForTarget,
-} from "@hubble.md/editor";
+} from "@hubble.md/commands";
+import {
+	isAssignedShortcut,
+	useWindowCommands,
+} from "@hubble.md/commands/react";
+import { wikiDisplayNameForTarget } from "@hubble.md/editor";
 import {
 	Button,
 	classifyHref,

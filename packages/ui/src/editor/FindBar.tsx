@@ -1,4 +1,4 @@
-import { useWindowCommands } from "@hubble.md/core/commands";
+import { useWindowCommands } from "@hubble.md/commands/react";
 import {
 	type FindState,
 	getFindState,

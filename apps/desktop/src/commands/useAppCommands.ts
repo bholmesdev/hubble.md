@@ -3,7 +3,7 @@ import {
 	getCommand,
 	getCommandBinding,
 	type CommandContext as RegistryContext,
-} from "@hubble.md/editor";
+} from "@hubble.md/commands";
 import {
 	type EditorActionId,
 	formatShortcut,

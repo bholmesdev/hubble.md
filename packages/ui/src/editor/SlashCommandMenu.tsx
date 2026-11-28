@@ -1,5 +1,6 @@
+import type { CommandId } from "@hubble.md/commands";
+import { useCommandBindings } from "@hubble.md/commands/react";
 import { useEventListener } from "@hubble.md/core/events";
-import type { CommandId } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
 import {
@@ -20,7 +21,7 @@ import MingcuteQuoteLeftLine from "~icons/mingcute/quote-left-line";
 import MingcuteStrikethroughLine from "~icons/mingcute/strikethrough-line";
 import MingcuteTable2Line from "~icons/mingcute/table-2-line";
 import MingcuteTextLine from "~icons/mingcute/text-line";
-import { formatCommandShortcut, useCommandBindings } from "../lib/shortcut";
+import { formatCommandShortcut } from "../lib/shortcut";
 import { cn } from "../lib/utils";
 import { useCommandMenuPosition } from "./commandMenuPosition";
 import {

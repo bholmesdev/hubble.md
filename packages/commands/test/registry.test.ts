@@ -12,7 +12,7 @@ import {
 	setCommandBindings,
 	subscribeCommandBindings,
 	tiptapBinding,
-} from "./commandRegistry.js";
+} from "../src/registry.js";
 
 afterEach(() => setCommandBindings({}));
 

@@ -1,5 +1,5 @@
-import { matchesCommandShortcut } from "@hubble.md/core/commands";
-import type { EditorCommandId } from "@hubble.md/editor";
+import type { EditorCommandId } from "@hubble.md/commands";
+import { matchesCommandShortcut } from "@hubble.md/commands/react";
 import { Extension } from "@tiptap/core";
 import { Blockquote } from "@tiptap/extension-blockquote";
 import { Bold } from "@tiptap/extension-bold";

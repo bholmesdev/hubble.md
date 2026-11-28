@@ -15,7 +15,7 @@ import {
 	useSensor,
 	useSensors,
 } from "@dnd-kit/core";
-import { matchesCommandShortcut } from "@hubble.md/core/commands";
+import { matchesCommandShortcut } from "@hubble.md/commands/react";
 import { useEventListener } from "@hubble.md/core/events";
 import {
 	type CSSProperties,

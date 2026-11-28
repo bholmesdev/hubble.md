@@ -1,11 +1,11 @@
-import { useWindowCommands } from "@hubble.md/core/commands";
-import { useEventListener } from "@hubble.md/core/events";
 import {
 	type CommandId,
 	findCommandBindingConflicts,
 	getCommand,
 	resolveCommandBinding,
-} from "@hubble.md/editor";
+} from "@hubble.md/commands";
+import { useWindowCommands } from "@hubble.md/commands/react";
+import { useEventListener } from "@hubble.md/core/events";
 import { Button, formatShortcut, Input } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
 import {

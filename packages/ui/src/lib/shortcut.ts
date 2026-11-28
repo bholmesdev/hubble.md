@@ -1,12 +1,11 @@
 import {
 	type CommandId,
 	getCommandBinding,
-	getCommandBindings,
+	type getCommandBindings,
 	resolveCommandBinding,
-	subscribeCommandBindings,
-} from "@hubble.md/editor";
+} from "@hubble.md/commands";
+import { useCommandBindings } from "@hubble.md/commands/react";
 import { isMac } from "keymatch";
-import { useSyncExternalStore } from "react";
 
 // macOS renders modifiers as adjacent glyphs (⌘⌥R); Windows/Linux use
 // "+"-joined words (Ctrl+Alt+R). Keys are matched against the same
@@ -72,14 +71,6 @@ export function formatCommandShortcut(
 		? resolveCommandBinding(id, bindings)
 		: getCommandBinding(id);
 	return binding ? formatShortcut(binding) : null;
-}
-
-export function useCommandBindings() {
-	return useSyncExternalStore(
-		subscribeCommandBindings,
-		getCommandBindings,
-		getCommandBindings,
-	);
 }
 
 export function useCommandShortcut(id: CommandId) {
