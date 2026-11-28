@@ -1,12 +1,12 @@
 import {
+	autoUpdate,
 	computePosition,
 	flip,
 	offset,
 	shift,
 	size,
-	type VirtualElement,
 } from "@floating-ui/dom";
-import { useEventListener } from "@hubble.md/core/events";
+import { useEventListener, useSubscription } from "@hubble.md/core/events";
 import type { ReviewMarkAttrs, ReviewReply } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
 import type { Mark } from "@tiptap/pm/model";
@@ -15,9 +15,7 @@ import { useEditorState } from "@tiptap/react";
 import {
 	type Ref,
 	type RefObject,
-	useEffect,
 	useImperativeHandle,
-	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -28,7 +26,8 @@ import MingcuteCopy2Line from "~icons/mingcute/copy-2-line";
 import MingcuteDelete2Line from "~icons/mingcute/delete-2-line";
 import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
-import { ReviewCommentGutter, useLayoutChange } from "./ReviewCommentGutter";
+import { editorFloatingReference } from "./editorFloatingReference";
+import { ReviewCommentGutter } from "./ReviewCommentGutter";
 import {
 	buildReviewAgentPrompt,
 	copyAgentPrompt,
@@ -71,22 +70,20 @@ function CommentComposer({
 	onSubmit,
 	placeholder,
 	ariaLabel,
-	inputRef,
+	autoFocus,
 }: {
 	value: string;
 	onChange: (value: string) => void;
 	onSubmit: () => void;
 	placeholder: string;
 	ariaLabel: string;
-	inputRef?: RefObject<HTMLTextAreaElement | null>;
+	autoFocus?: boolean;
 }) {
-	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const measureRef = useRef<HTMLCanvasElement | null>(null);
 	const [multiline, setMultiline] = useState(false);
 
-	useLayoutEffect(() => {
-		const el = textareaRef.current;
-		const form = el?.form;
+	const measureComposer = (form: HTMLFormElement | null) => {
+		const el = form?.querySelector("textarea");
 		const send = form?.querySelector("button");
 		if (!el || !form || !send) return;
 		// Measure with a canvas rather than the live element, so the answer
@@ -107,10 +104,11 @@ function CommentComposer({
 			(Number.parseFloat(style.paddingInlineEnd) || 0);
 		const available = form.clientWidth - send.offsetWidth - padding - 4;
 		setMultiline(value.includes("\n") || textWidth > available);
-	}, [value]);
+	};
 
 	return (
 		<form
+			ref={measureComposer}
 			className="flex flex-wrap items-end gap-y-1"
 			onSubmit={(event) => {
 				event.preventDefault();
@@ -118,10 +116,7 @@ function CommentComposer({
 			}}
 		>
 			<textarea
-				ref={(el) => {
-					textareaRef.current = el;
-					if (inputRef) inputRef.current = el;
-				}}
+				ref={autoFocus ? focusNewComment : undefined}
 				rows={1}
 				value={value}
 				onChange={(event) => onChange(event.target.value)}
@@ -241,34 +236,10 @@ function nextReplyId(replies: ReviewReply[] | null | undefined) {
 	return `r${highest + 1}`;
 }
 
-function selectionReference(
-	editor: Editor,
-	range: AnchorRange,
-): VirtualElement {
-	return {
-		contextElement: editor.view.dom,
-		getBoundingClientRect() {
-			const start = editor.view.coordsAtPos(range.from);
-			const end = editor.view.coordsAtPos(range.to);
-			const left = Math.min(start.left, end.left);
-			const right = Math.max(start.right, end.right);
-			const top = Math.min(start.top, end.top);
-			const bottom = Math.max(start.bottom, end.bottom);
-			return {
-				x: left,
-				y: top,
-				left,
-				top,
-				right,
-				bottom,
-				width: right - left,
-				height: bottom - top,
-				toJSON() {
-					return this;
-				},
-			};
-		},
-	};
+function focusNewComment(textarea: HTMLTextAreaElement | null) {
+	if (!textarea) return;
+	const frame = window.requestAnimationFrame(() => textarea.focus());
+	return () => window.cancelAnimationFrame(frame);
 }
 
 export type ReviewCommentHandle = { addComment: () => void };
@@ -290,19 +261,12 @@ export function ReviewCommentPopover({
 	 * them without walking the document again or holding the editor. */
 	onThreadsChange?: (threads: ReviewThread[]) => void;
 }) {
-	const snapshot = useEditorState({
-		editor,
-		selector: ({ editor }) => {
-			const comments = editor ? collectComments(editor) : [];
-			return {
-				comments,
-				threads: editor
-					? comments.map((comment) => toReviewThread(editor, comment))
-					: [],
-			};
-		},
-	});
-	const comments = snapshot?.comments ?? [];
+	const comments =
+		useEditorState({
+			editor,
+			selector: ({ editor }) => (editor ? collectComments(editor) : []),
+		}) ?? [];
+
 	const [activeComment, setActiveComment] = useState<ReviewComment | null>(
 		null,
 	);
@@ -312,8 +276,7 @@ export function ReviewCommentPopover({
 	const [draft, setDraft] = useState("");
 	const [replyDraft, setReplyDraft] = useState("");
 	const [position, setPosition] = useState({ x: 0, y: 0 });
-	const [popoverEl, setPopoverEl] = useState<HTMLDivElement | null>(null);
-	const commentInputRef = useRef<HTMLTextAreaElement | null>(null);
+	const popoverRef = useRef<HTMLDivElement | null>(null);
 	const anchorRange = mode === "thread" ? activeComment : newCommentRange;
 
 	useEditorTransaction(
@@ -339,10 +302,29 @@ export function ReviewCommentPopover({
 		},
 	);
 
-	useEffect(() => {
-		onThreadsChange?.(snapshot?.threads ?? []);
-	}, [snapshot?.threads, onThreadsChange]);
-	useEffect(() => () => onThreadsChange?.([]), [onThreadsChange]);
+	const subscribeToThreads = (publish: (threads: ReviewThread[]) => void) => {
+		let previous: string | undefined;
+		const reportThreads = () => {
+			const threads = editor
+				? collectComments(editor).map((comment) =>
+						toReviewThread(editor, comment),
+					)
+				: [];
+			const snapshot = JSON.stringify(threads);
+			if (snapshot === previous) return;
+			previous = snapshot;
+			publish(threads);
+		};
+		reportThreads();
+		editor?.on("transaction", reportThreads);
+		return () => {
+			editor?.off("transaction", reportThreads);
+			onThreadsChange?.([]);
+		};
+	};
+	useSubscription(onThreadsChange ? subscribeToThreads : null, (threads) =>
+		onThreadsChange?.(threads),
+	);
 
 	if (open && mode === "thread" && !activeComment) {
 		setOpen(false);
@@ -445,51 +427,50 @@ export function ReviewCommentPopover({
 		},
 	);
 
-	// Anchored to the comment's live screen position, so it follows both the
-	// content growing under it and the viewport moving beneath it.
-	const reposition = () => {
-		void activeComment;
-		void draft;
-		void replyDraft;
-		if (
-			!editor ||
-			!popoverEl ||
-			!open ||
-			!anchorRange ||
-			!viewportRef.current
-		) {
-			return;
-		}
-		void computePosition(selectionReference(editor, anchorRange), popoverEl, {
-			strategy: "absolute",
-			placement: "bottom-start",
-			middleware: [
-				offset(10),
-				flip({ boundary: viewportRef.current, padding: 8 }),
-				shift({ boundary: viewportRef.current, padding: 8 }),
-				size({
-					boundary: viewportRef.current,
-					padding: 8,
-					apply({ availableHeight, elements }) {
-						elements.floating.style.maxBlockSize = `${Math.max(160, availableHeight)}px`;
-					},
-				}),
-			],
-		}).then(({ x, y }) => setPosition({ x, y }));
-	};
-	// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	useLayoutEffect(reposition, [reposition]);
-	useLayoutChange(viewportRef, reposition);
+	// Observe the mounted pane so edits that change its dimensions reposition it.
+	const attachPopover = (popover: HTMLDivElement | null) => {
+		if (!popover) return;
+		popoverRef.current = popover;
+		const viewport = viewportRef.current;
+		if (!editor || !anchorRange || !viewport) return;
 
-	// Only the new-comment composer grabs focus; opening an existing thread
-	// leaves the editor focused.
-	useEffect(() => {
-		if (!open || mode !== "new") return;
-		const frame = window.requestAnimationFrame(() =>
-			commentInputRef.current?.focus(),
+		const reference = editorFloatingReference(
+			editor,
+			editor.view.dom,
+			() => anchorRange,
 		);
-		return () => window.cancelAnimationFrame(frame);
-	}, [mode, open]);
+		let latest = 0;
+		const stop = autoUpdate(reference, popover, () => {
+			const request = ++latest;
+			void computePosition(reference, popover, {
+				strategy: "absolute",
+				placement: "bottom-start",
+				middleware: [
+					offset(10),
+					flip({ boundary: viewport, padding: 8 }),
+					shift({ boundary: viewport, padding: 8 }),
+					size({
+						boundary: viewport,
+						padding: 8,
+						apply({ availableHeight }) {
+							if (request === latest)
+								popover.style.maxBlockSize = `${Math.max(160, availableHeight)}px`;
+						},
+					}),
+				],
+			}).then(({ x, y }) => {
+				if (request === latest)
+					setPosition((current) =>
+						current.x === x && current.y === y ? current : { x, y },
+					);
+			});
+		});
+		return () => {
+			latest++;
+			stop();
+			popoverRef.current = null;
+		};
+	};
 
 	const close = () => {
 		setOpen(false);
@@ -502,7 +483,7 @@ export function ReviewCommentPopover({
 		(event: PointerEvent) => {
 			const target = event.target;
 			if (!(target instanceof Node)) return;
-			if (popoverEl?.contains(target)) return;
+			if (popoverRef.current?.contains(target)) return;
 			if (
 				target instanceof Element &&
 				target.closest("[data-review-comment-anchor]")
@@ -614,7 +595,7 @@ export function ReviewCommentPopover({
 			/>
 			{open && anchorRange && (mode === "new" || activeComment) && (
 				<div
-					ref={setPopoverEl}
+					ref={attachPopover}
 					role="dialog"
 					aria-label={mode === "new" ? "Add comment" : "Comment thread"}
 					data-review-comment-popover
@@ -630,7 +611,7 @@ export function ReviewCommentPopover({
 				>
 					{mode === "new" ? (
 						<CommentComposer
-							inputRef={commentInputRef}
+							autoFocus
 							value={draft}
 							onChange={setDraft}
 							onSubmit={addComment}
