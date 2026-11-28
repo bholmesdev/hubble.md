@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
 import {
 	createTLStore,
 	defaultBindingUtils,
@@ -15,14 +15,14 @@ import {
 } from "tldraw";
 import "tldraw/tldraw.css";
 import "./DiagramView.css";
-import { DiagramSkillToast } from "../components/DiagramSkillToast";
+import { offerDiagramSkills } from "../components/DiagramSkillToast";
 import { recallCamera, rememberCamera } from "../lib/scrollMemory";
 import {
 	savePathContent,
 	setDiagramGrid,
 	updateEditorContent,
 } from "../store/actions";
-import { diagramGridStore } from "../store/state";
+import { diagramGridStore, viewerStore } from "../store/state";
 import { isDarkTheme, subscribeTheme } from "../theme";
 import { DiagramLicenseNotice } from "./DiagramLicenseNotice";
 import { clearActiveDiagram, setActiveDiagram } from "./diagramCommands";
@@ -160,7 +160,6 @@ export function DiagramView({
 		documentSnapshot: null,
 		saveTimer: null,
 	});
-	const isDark = useSyncExternalStore(subscribeTheme, isDarkTheme);
 	const [rejected, setRejected] = useState(licenseRejected);
 
 	const handleMount = (editor: Editor) => {
@@ -176,8 +175,31 @@ export function DiagramView({
 			setRejected(true);
 		});
 		setActiveDiagram(editor, path, () => readDiagramDraft(session));
-		editor.user.updateUserPreferences({
-			colorScheme: isDarkTheme() ? "dark" : "light",
+		const updateTheme = () =>
+			editor.user.updateUserPreferences({
+				colorScheme: isDarkTheme() ? "dark" : "light",
+			});
+		updateTheme();
+		const stopTheme = subscribeTheme(updateTheme);
+		const stopSkills = offerDiagramSkills(path, onOpenSettings);
+		const stopRemoteContent = viewerStore.subscribe((document) => {
+			if (
+				document.currentPath !== path ||
+				document.status !== "ready" ||
+				document.content === session.content
+			)
+				return;
+			session.content = document.content;
+			const next = parseDiagram(document.content);
+			if ("error" in next) return;
+			editor.store.mergeRemoteChanges(() => {
+				loadSnapshot(editor.store, {
+					document: next.store.getStoreSnapshot("document"),
+				});
+			});
+			session.documentSnapshot = JSON.stringify(
+				editor.store.getStoreSnapshot("document"),
+			);
 		});
 		// Grid mode is an app-wide setting, so it follows the user between
 		// diagrams. The ⋯ menu and tldraw's shortcut both toggle the editor,
@@ -201,6 +223,11 @@ export function DiagramView({
 			{ source: "user", scope: "document" },
 		);
 		return () => {
+			stopRemoteContent();
+			stopTheme();
+			stopSkills();
+			flushDiagramSave(session);
+			session.editor = null;
 			stopLicenseWatch();
 			stopListening();
 			stopGridSync();
@@ -208,36 +235,6 @@ export function DiagramView({
 			clearActiveDiagram(editor);
 		};
 	};
-
-	useEffect(() => {
-		sessionRef.current.editor?.user.updateUserPreferences({
-			colorScheme: isDark ? "dark" : "light",
-		});
-	}, [isDark]);
-
-	// The file changed on disk (an agent or another app wrote it): load its
-	// document in place so the camera and selection survive.
-	useEffect(() => {
-		const session = sessionRef.current;
-		const editor = session.editor;
-		if (!editor || content === session.content) return;
-		session.content = content;
-		const next = parseDiagram(content);
-		if ("error" in next) return;
-		editor.store.mergeRemoteChanges(() => {
-			loadSnapshot(editor.store, {
-				document: next.store.getStoreSnapshot("document"),
-			});
-		});
-		session.documentSnapshot = JSON.stringify(
-			editor.store.getStoreSnapshot("document"),
-		);
-	}, [content]);
-
-	useEffect(() => {
-		const session = sessionRef.current;
-		return () => flushDiagramSave(session);
-	}, []);
 
 	if ("error" in parsed) {
 		return <p className="m-0 p-4 text-sm text-destructive">{parsed.error}</p>;
@@ -255,7 +252,6 @@ export function DiagramView({
 				overrides={overrides}
 				onMount={handleMount}
 			/>
-			<DiagramSkillToast path={path} onOpenSettings={onOpenSettings} />
 		</div>
 	);
 }

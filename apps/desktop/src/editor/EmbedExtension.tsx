@@ -1,7 +1,7 @@
 import { createReadResource, useReadResource } from "@hubble.md/core/resources";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { desktopApi } from "../desktopApi";
 import { IframeView, MIN_IFRAME_HEIGHT, toAssetUrl } from "./IframeView";
 import "./EmbedExtension.css";
@@ -110,32 +110,31 @@ function IframeEmbed({
 				: String(resolution.error)
 			: runtimeError;
 
-	useEffect(() => {
-		if (!resolvedPath) return;
+	const watchEmbed = (node: HTMLElement | null) => {
+		if (!node || !resolvedPath) return;
 		let disposed = false;
-		let unwatch: null | (() => void) = null;
-
-		const setup = async () => {
-			unwatch = await desktopApi.watchPath(
-				resolvedPath,
-				{ recursive: false },
-				(paths) => {
-					if (!paths.includes(resolvedPath)) return;
+		let stop: (() => void) | undefined;
+		void desktopApi
+			.watchPath(resolvedPath, { recursive: false }, (paths) => {
+				if (!disposed && paths.includes(resolvedPath)) {
 					setReloadKey((current) => current + 1);
-				},
-			);
-			if (disposed) unwatch();
-		};
-
-		void setup();
+				}
+			})
+			.then((unsubscribe) => {
+				if (disposed) unsubscribe();
+				else stop = unsubscribe;
+			})
+			.catch((error) => {
+				if (!disposed) console.error("Failed to watch embedded app:", error);
+			});
 		return () => {
 			disposed = true;
-			if (unwatch) unwatch();
+			stop?.();
 		};
-	}, [resolvedPath]);
+	};
 
 	return (
-		<NodeViewWrapper className="hubble-embed">
+		<NodeViewWrapper ref={watchEmbed} className="hubble-embed">
 			{error ? (
 				<p className="hubble-embed-error">{error}</p>
 			) : (
