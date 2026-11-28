@@ -3,6 +3,7 @@ import {
 	cleanCommandBindings,
 } from "@hubble.md/commands";
 import { z } from "zod";
+import { CHAT_TEXT_LIMIT, chatMessageSchema } from "../desktopApi/chat";
 import { pathEquals } from "../lib/filePath";
 import { isSidebarOpen, type SidebarState } from "../lib/sidebarMachine";
 import type { ThemePreference } from "../theme";
@@ -76,6 +77,7 @@ type Persisted = {
 		sortMode?: SortMode;
 	};
 	ui?: {
+		rightSidebarOpen?: boolean;
 		rightSidebarWidth?: number;
 		sidebarOpen?: boolean;
 		sidebarView?: SidebarView;
@@ -133,7 +135,14 @@ export function getInitialState(): DesktopState {
 			// Saved booleans remain the on-disk format; RESTORE validates them at the first measured size.
 			sidebars: {
 				mode: "docked",
-				open: (p?.ui?.sidebarOpen ?? false) ? "left" : "none",
+				open:
+					(p?.ui?.sidebarOpen ?? false)
+						? (p?.ui?.rightSidebarOpen ?? true)
+							? "both"
+							: "left"
+						: (p?.ui?.rightSidebarOpen ?? true)
+							? "right"
+							: "none",
 			},
 			rightSidebarWidth:
 				typeof p?.ui?.rightSidebarWidth === "number" &&
@@ -189,6 +198,7 @@ export function serialize(state: DesktopState): Persisted {
 			sortMode: state.workspace.sortMode,
 		},
 		ui: {
+			rightSidebarOpen: isSidebarOpen(state.ui.sidebars, "right"),
 			rightSidebarWidth: state.ui.rightSidebarWidth,
 			sidebarOpen: isSidebarOpen(state.ui.sidebars, "left"),
 			sidebarView: state.ui.sidebarView,
@@ -212,12 +222,35 @@ const closedTabSchema = z.object({
 	index: z.number().int().nonnegative(),
 });
 
+const conversationSchema = z.object({
+	messages: z
+		.array(chatMessageSchema)
+		.max(100)
+		.transform((messages) =>
+			messages.map((message) =>
+				message.status === "streaming"
+					? { ...message, status: "stopped" as const }
+					: message,
+			),
+		),
+	draft: z.string().max(CHAT_TEXT_LIMIT),
+	model: z.string().max(200),
+});
+
 const tabSessionSchema = z
 	.object({
 		entries: z
-			.array(z.object({ id: z.string().uuid(), path: z.string().min(1) }))
+			.array(
+				z.object({
+					id: z.string().uuid(),
+					path: z.string().min(1),
+				}),
+			)
 			.optional()
 			.catch(undefined),
+		chats: z
+			.record(z.string(), conversationSchema.nullable().catch(null))
+			.catch({}),
 		activeTabId: z.string().uuid().nullable().optional().catch(undefined),
 		// Legacy input only: older releases saved paths instead of tab IDs.
 		paths: z
@@ -239,7 +272,14 @@ const tabSessionSchema = z
 			.transform((closed) => closed.slice(-MAX_CLOSED_TABS)),
 	})
 	.transform(
-		({ paths, activePath, closed, entries, activeTabId }): TabSession => {
+		({
+			paths,
+			activePath,
+			closed,
+			entries,
+			activeTabId,
+			chats,
+		}): TabSession => {
 			// Convert every saved workspace before it reaches the tab model, so the
 			// next preference save also upgrades workspaces that haven't been opened.
 			const ids = new Set<string>();
@@ -262,6 +302,11 @@ const tabSessionSchema = z
 				entries: currentEntries,
 				activeTabId: active ?? currentEntries[0]?.id ?? null,
 				closed,
+				chats: Object.fromEntries(
+					Object.entries(chats).filter(
+						([id, chat]) => ids.has(id) && chat !== null,
+					),
+				) as NonNullable<TabSession["chats"]>,
 			};
 		},
 	);
