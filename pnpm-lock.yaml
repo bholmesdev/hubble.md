@@ -319,6 +319,9 @@ importers:
 
   packages/chat:
     dependencies:
+      diff:
+        specifier: ^8.0.3
+        version: 8.0.3
       gpt-tokenizer:
         specifier: ^4.1.2
         version: 4.1.2

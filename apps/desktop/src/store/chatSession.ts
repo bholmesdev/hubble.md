@@ -1,4 +1,4 @@
-import { type ChatMessage, chatFile } from "@hubble.md/chat";
+import { CHAT_LIMIT_ERROR, type ChatMessage, chatFile } from "@hubble.md/chat";
 import { store } from "@simplestack/store";
 import { desktopApi } from "../desktopApi";
 import { isEditableFile } from "../lib/filePath";
@@ -10,6 +10,7 @@ import {
 	chatConnection,
 	refreshChatConnection,
 } from "./chatConnection";
+import { recordChatPayload } from "./chatDebug";
 import { handleChatFileRequest } from "./chatFiles";
 import { appStore, viewerStore, workspacePathStore } from "./state";
 import { EMPTY_CHAT, updateTabChat } from "./tabChat";
@@ -29,7 +30,15 @@ export const chatSession = store({
 
 export function initializeChatSession() {
 	const unsubscribe = desktopApi.onChatDelta(
-		({ id, text, context, activity }) => {
+		({ id, text, context, activity, payload }) => {
+			if (import.meta.env.DEV && payload) {
+				// The final IPC packet can arrive after the send promise resolves.
+				const tabs = tabsStore.get();
+				const messages = tabs.byId[tabs.activeTabId ?? ""]?.chat?.messages;
+				if (messages?.some((message) => message.id === id))
+					recordChatPayload(id, payload);
+				return;
+			}
 			const request = chatSession.get().request;
 			if (!request || request.id !== id || !isCurrent(request)) return;
 			if (activity) chatSession.set({ ...chatSession.get(), activity });
@@ -61,6 +70,7 @@ export function initializeChatSession() {
 		)
 			.then((reply) => desktopApi.chatFileReply(reply))
 			.catch(() => {
+				if (chatSession.get().request?.id !== request.requestId) return;
 				stopChat();
 				chatSession.set({
 					...chatSession.get(),
@@ -107,7 +117,56 @@ export function stopChat() {
 	void desktopApi.chatStop(request.id).catch(() => {});
 }
 
+let activeSend: Promise<void> | undefined;
+
 export async function sendChat(tabId: string, model: string) {
+	const { sending, revision, busy, account } = chatConnection.get();
+	if (sending) {
+		const tabs = tabsStore.get();
+		const tab = tabs.byId[tabId];
+		const draft = tab?.chat?.draft;
+		const attachments = tab?.chat?.attachments;
+		const workspace = workspacePathStore.get();
+		const previous = activeSend;
+		if (
+			!previous ||
+			busy ||
+			tabs.activeTabId !== tabId ||
+			!account?.connected ||
+			!account.sharing ||
+			!draft?.trim() ||
+			!model
+		)
+			return;
+
+		stopChat();
+		// A Stop acknowledgement only signals cancellation. Wait for the old reply
+		// to release the service and save any completed tool calls into history.
+		await previous;
+		const current = tabsStore.get().byId[tabId];
+		if (
+			current?.path !== tab?.path ||
+			current?.chat?.draft !== draft ||
+			current?.chat?.attachments !== attachments ||
+			workspacePathStore.get() !== workspace ||
+			chatConnection.get().revision !== revision ||
+			chatConnection.get().sending ||
+			!rightSidebarOpen(sidebarsStore.get())
+		)
+			return;
+	}
+
+	if (chatSession.get().checking) return;
+	const send = sendReply(tabId, model);
+	activeSend = send;
+	try {
+		await send;
+	} finally {
+		if (activeSend === send) activeSend = undefined;
+	}
+}
+
+async function sendReply(tabId: string, model: string) {
 	const connection = chatConnection.get();
 	const tabs = tabsStore.get();
 	const chat = tabs.byId[tabId]?.chat ?? EMPTY_CHAT;
@@ -160,10 +219,10 @@ export async function sendChat(tabId: string, model: string) {
 		!rightSidebarOpen(sidebarsStore.get())
 	)
 		return;
-	if (!budget.ok || !budget.value || history.length > 99) {
+	if (!budget.ok || !budget.value) {
 		chatSession.set({
 			...chatSession.get(),
-			error: budget.ok ? "Chat is too long. Start a new chat." : budget.error,
+			error: budget.ok ? CHAT_LIMIT_ERROR : budget.error,
 		});
 		return;
 	}

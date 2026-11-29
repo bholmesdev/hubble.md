@@ -229,7 +229,7 @@ const closedTabSchema = z.object({
 const conversationSchema = z.object({
 	messages: z
 		.array(chatMessageSchema)
-		.max(100)
+
 		.transform((messages) =>
 			messages.map((message) =>
 				message.status === "streaming"

@@ -29,6 +29,7 @@ import {
 import { useRef, useState } from "react";
 import { clearActiveEditor, setActiveEditor } from "./activeEditor";
 import { type EditorAttachment, revealAttachment } from "./attachments";
+import { createAutoAttachResource } from "./autoAttach";
 import { CODE_BLOCK_COPY_EVENT, HubbleCodeBlock } from "./CodeBlockExtension";
 import { EmptyBlockDirectionExtension } from "./EmptyBlockDirectionExtension";
 import { LinkClickExtension } from "./LinkClickExtension";
@@ -99,6 +100,8 @@ export type EditorViewProps = {
 	/** Review threads in the open document, republished on every edit, so an
 	 * app can list them in its own chrome. */
 	onAttach?: (attachment: EditorAttachment) => void;
+	autoAttachSession?: string;
+	onAutoAttach?: (attachment: EditorAttachment) => boolean;
 	attachmentToReveal?: EditorAttachment;
 	onAttachmentRevealed?: (success: boolean) => void;
 	onReviewThreadsChange?: (threads: ReviewThread[]) => void;
@@ -127,6 +130,8 @@ export function EditorView({
 	onMessage,
 	onReviewThreadsChange,
 	onAttach,
+	onAutoAttach,
+	autoAttachSession,
 	attachmentToReveal,
 	onAttachmentRevealed,
 	spellcheckStatus,
@@ -149,6 +154,7 @@ export function EditorView({
 	);
 	const frontMatterStateRef = useRef(frontMatterState);
 	const editorRef = useRef<Editor | null>(null);
+	const [autoAttach] = useState(createAutoAttachResource);
 	const latestReveal = useRef<EditorAttachment | undefined>(undefined);
 
 	// Only used at editor creation. Later file loads sync through setContent.
@@ -165,6 +171,7 @@ export function EditorView({
 			editable,
 			textDirection: "auto",
 			extensions: [
+				autoAttach.extension,
 				ToolEditHighlight,
 				FrontMatterHistory.configure({ initial: initialMetadata }),
 				...starterKitWithRegistryShortcuts({
@@ -332,6 +339,11 @@ export function EditorView({
 	);
 
 	const attachRoot = (node: HTMLDivElement | null) => {
+		autoAttach.setTarget(
+			node && onAutoAttach
+				? { path, session: autoAttachSession, attach: onAutoAttach }
+				: null,
+		);
 		const cleanup = attachDocument(node);
 		const previous = latestReveal.current;
 		latestReveal.current = attachmentToReveal;

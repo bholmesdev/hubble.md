@@ -23,7 +23,8 @@
 		"gpt-tokenizer": "^4.1.2",
 		"jose": "^6.2.18",
 		"openai": "^7.65.0",
-		"zod": "^4.4.3"
+		"zod": "^4.4.3",
+		"diff": "^8.0.3"
 	},
 	"devDependencies": {
 		"@types/node": "^25.5.0",
