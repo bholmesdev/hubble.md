@@ -100,6 +100,7 @@ export type EditorViewProps = {
 	/** Review threads in the open document, republished on every edit, so an
 	 * app can list them in its own chrome. */
 	onAttach?: (attachment: EditorAttachment) => void;
+	autoAttachSession?: string;
 	onAutoAttach?: (attachment: EditorAttachment) => boolean;
 	attachmentToReveal?: EditorAttachment;
 	onAttachmentRevealed?: (success: boolean) => void;
@@ -130,6 +131,7 @@ export function EditorView({
 	onReviewThreadsChange,
 	onAttach,
 	onAutoAttach,
+	autoAttachSession,
 	attachmentToReveal,
 	onAttachmentRevealed,
 	spellcheckStatus,
@@ -338,7 +340,9 @@ export function EditorView({
 
 	const attachRoot = (node: HTMLDivElement | null) => {
 		autoAttach.setTarget(
-			node && onAutoAttach ? { path, attach: onAutoAttach } : null,
+			node && onAutoAttach
+				? { path, session: autoAttachSession, attach: onAutoAttach }
+				: null,
 		);
 		const cleanup = attachDocument(node);
 		const previous = latestReveal.current;

@@ -120,3 +120,31 @@ it("keeps the mounted watcher through committed callback changes and ignores sto
 	expect(latest).toHaveBeenCalledOnce();
 	editor.destroy();
 });
+
+it("lets the same passage attach in a later recording without remounting the editor", () => {
+	vi.useFakeTimers();
+	const resource = createAutoAttachResource();
+	const attach = vi.fn(() => true);
+	resource.setTarget({ path: "/notes/a.md", session: "first", attach });
+	const editor = new Editor({
+		extensions: [StarterKit, resource.extension],
+		content: "<p>Alpha beta</p>",
+	});
+	document.body.append(editor.view.dom);
+	editor.view.dom.focus();
+	editor.commands.setTextSelection({ from: 1, to: 6 });
+	vi.advanceTimersByTime(700);
+	expect(attach).toHaveBeenCalledOnce();
+	resource.setTarget(null);
+	resource.setTarget({ path: "/notes/a.md", session: "second", attach });
+	editor.commands.setTextSelection({ from: 7, to: 11 });
+	editor.commands.setTextSelection({ from: 1, to: 6 });
+	vi.advanceTimersByTime(700);
+	expect(attach).toHaveBeenCalledTimes(2);
+	editor.commands.setTextSelection({ from: 7, to: 11 });
+	vi.advanceTimersByTime(600);
+	resource.setTarget({ path: "/notes/a.md", session: "third", attach });
+	vi.advanceTimersByTime(100);
+	expect(attach).toHaveBeenCalledTimes(2);
+	editor.destroy();
+});

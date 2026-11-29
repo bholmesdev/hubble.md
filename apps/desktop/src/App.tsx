@@ -1030,9 +1030,8 @@ function MarkdownEditor({
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
 }) {
 	const selection = useStoreValue(chatSelection);
-	const recording = useStoreValue(
-		voice,
-		(value) => value?.status === "listening",
+	const recording = useStoreValue(voice, (value) =>
+		value?.status === "listening" ? value.id : undefined,
 	);
 	const workspace = useStoreValue(workspaceStore);
 	const getPath = () => viewerStore.get().currentPath ?? path;
@@ -1085,6 +1084,7 @@ function MarkdownEditor({
 				chatSelection.set(null);
 				if (!success) toast.error("This selection has changed or was removed.");
 			}}
+			autoAttachSession={recording}
 			onAutoAttach={
 				recording
 					? (attachment) => {

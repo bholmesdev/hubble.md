@@ -4,6 +4,7 @@ import { Plugin } from "@tiptap/pm/state";
 import { type EditorAttachment, REVEAL_ATTACHMENT } from "./attachments";
 
 type Target = {
+	session?: string;
 	path: string;
 	attach: (attachment: EditorAttachment) => boolean;
 };
@@ -51,6 +52,7 @@ export function watchSelection(
 			if (
 				!current ||
 				current.path !== target.path ||
+				current.session !== target.session ||
 				editor.isDestroyed ||
 				!editor.isFocused
 			)
@@ -59,7 +61,7 @@ export function watchSelection(
 			if (selection.empty || selection.from !== from || selection.to !== to)
 				return;
 			const text = selectionToMarkdown(selection).trimEnd();
-			const key = `${target.path}:${from}:${to}:${text}`;
+			const key = `${target.session}:${target.path}:${from}:${to}:${text}`;
 			if (!text || key === last) return;
 			if (
 				!current.attach({
