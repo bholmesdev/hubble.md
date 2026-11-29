@@ -69,7 +69,7 @@ export function ChatPanel({
 	const recordingHere =
 		recording?.tabId === tabId &&
 		recording.workspace === workspacePathStore.get();
-	const transcribing = recordingHere && isRecording();
+	const transcribing = recordingHere && isRecording(recording);
 	const doc = useStoreValue(viewerStore);
 	const workspace = useStoreValue(workspacePathStore);
 	const transcript = useRef<{

@@ -17,8 +17,8 @@ type Recording = VoiceEvent & {
 };
 export const voice = store<Recording | null>(null);
 export const voiceLevel = store(0);
-export function isRecording() {
-	const status = voice.get()?.status;
+export function isRecording(recording: Recording | null) {
+	const status = recording?.status;
 	return (
 		status === "starting" || status === "listening" || status === "stopping"
 	);
@@ -45,7 +45,7 @@ export async function startVoice(tabId: TabId) {
 	const connection = chatConnection.get();
 	const tab = tabsStore.get().byId[tabId];
 	if (
-		isRecording() ||
+		isRecording(voice.get()) ||
 		!tab ||
 		desktopApi.platform !== "darwin" ||
 		connection.busy ||
@@ -68,7 +68,7 @@ export async function startVoice(tabId: TabId) {
 	voice.set(recording);
 	const finish = (event: VoiceEvent) => {
 		const current = voice.get();
-		if (current?.id !== event.id || !isRecording()) return;
+		if (current?.id !== event.id || !isRecording(current)) return;
 		// Audio ticks only update the meter, keeping editor and transcript renders quiet.
 		if (event.level !== undefined) {
 			voiceLevel.set(current.status === "listening" ? event.level : 0);
@@ -127,7 +127,8 @@ export async function startVoice(tabId: TabId) {
 }
 export function stopVoice() {
 	const current = voice.get();
-	if (!current || !isRecording() || current.status === "stopping") return;
+	if (!current || !isRecording(current) || current.status === "stopping")
+		return;
 	voiceLevel.set(0);
 	voice.set({ ...current, status: "stopping" });
 	void desktopApi.voiceStop(current.id).catch(() => {
@@ -144,7 +145,7 @@ export function stopVoice() {
 }
 export function sendVoice(model: string) {
 	const current = voice.get();
-	if (!current || !isRecording() || !active(current)) return;
+	if (!current || !isRecording(current) || !active(current)) return;
 	sendAfterStop = { id: current.id, model };
 	stopVoice();
 }
