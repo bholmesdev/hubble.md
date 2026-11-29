@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@hubble.md/chat";
+import { CHAT_LIMIT_ERROR, type ChatAttachment } from "@hubble.md/chat";
 import { useWindowCommands } from "@hubble.md/commands/react";
 import { Button, useCommandShortcutLabel } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
@@ -108,6 +108,12 @@ export function ChatPanel({
 		: (models[0]?.slug ?? "");
 	const hasDraft = Boolean(chat.draft.trim());
 	const showStopResponse = connection.sending && !hasDraft && !transcribing;
+	const newChatDisabled = !ready || connection.sending || transcribing;
+	const startNewChat = () => {
+		updateTabChat(tabId, () => ({ ...EMPTY_CHAT, model }));
+		chatSession.set({ ...chatSession.get(), error: null });
+	};
+	const alert = session.error || error;
 	const send = () => {
 		if (transcribing) sendVoice(model);
 		else void sendChat(tabId, model);
@@ -189,11 +195,8 @@ export function ChatPanel({
 					size="icon-sm"
 					aria-label="New chat"
 					title="New chat"
-					disabled={!ready || connection.sending || transcribing}
-					onClick={() => {
-						updateTabChat(tabId, () => ({ ...EMPTY_CHAT, model }));
-						chatSession.set({ ...chatSession.get(), error: null });
-					}}
+					disabled={newChatDisabled}
+					onClick={startNewChat}
 				>
 					<MingcuteEditLine className="size-4" />
 				</Button>
@@ -271,9 +274,22 @@ export function ChatPanel({
 						))}
 					</div>
 					<div className="shrink-0 space-y-2 border-t border-border px-4 pb-3 pt-2">
-						{session.error || error ? (
+						{alert ? (
 							<p role="alert" className="text-xs text-destructive">
-								{session.error || error}
+								{alert}
+								{alert === CHAT_LIMIT_ERROR ? (
+									<>
+										{" "}
+										<button
+											type="button"
+											className="cursor-pointer whitespace-nowrap underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+											disabled={newChatDisabled}
+											onClick={startNewChat}
+										>
+											Start new chat
+										</button>
+									</>
+								) : null}
 							</p>
 						) : null}
 						{recordingHere &&

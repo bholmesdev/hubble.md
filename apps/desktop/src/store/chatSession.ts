@@ -1,4 +1,4 @@
-import { type ChatMessage, chatFile } from "@hubble.md/chat";
+import { CHAT_LIMIT_ERROR, type ChatMessage, chatFile } from "@hubble.md/chat";
 import { store } from "@simplestack/store";
 import { desktopApi } from "../desktopApi";
 import { isEditableFile } from "../lib/filePath";
@@ -213,7 +213,7 @@ async function sendReply(tabId: string, model: string) {
 	if (!budget.ok || !budget.value || history.length > 99) {
 		chatSession.set({
 			...chatSession.get(),
-			error: budget.ok ? "Chat is too long. Start a new chat." : budget.error,
+			error: budget.ok ? CHAT_LIMIT_ERROR : budget.error,
 		});
 		return;
 	}

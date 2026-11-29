@@ -164,7 +164,7 @@ it("rejects oversized context before authentication or inference", async () => {
 	});
 	await expect(send(input)).resolves.toMatchObject({
 		status: "failed",
-		error: "Chat is too long. Start a new chat.",
+		error: "This chat has reached its limit.",
 	});
 
 	expect(mocks.create).not.toHaveBeenCalled();

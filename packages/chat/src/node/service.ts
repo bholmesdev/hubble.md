@@ -7,6 +7,7 @@ import type {
 } from "openai/resources/responses/responses";
 import { z } from "zod/v4";
 import {
+	CHAT_LIMIT_ERROR,
 	type ChatDelta,
 	type ChatResult,
 	chatInput,
@@ -136,7 +137,7 @@ export class ChatService {
 					chatResponseInput(request.messages, workspace),
 				))
 			)
-				throw new Error("Chat is too long. Start a new chat.");
+				throw new Error(CHAT_LIMIT_ERROR);
 			checkScope();
 			const token = await this.auth.accessToken();
 			controller.signal.throwIfAborted();
@@ -150,7 +151,7 @@ export class ChatService {
 				checkScope();
 				const input = [...history, ...context];
 				if (!(await withinChatTokenBudget(input)))
-					throw new Error("Chat is too long. Start a new chat.");
+					throw new Error(CHAT_LIMIT_ERROR);
 				checkScope();
 				const body = {
 					model: request.model,
@@ -269,6 +270,7 @@ export class ChatService {
 	}
 }
 function responseError(code?: string | null) {
+	if (code === "context_length_exceeded") return CHAT_LIMIT_ERROR;
 	if (
 		code === "subscription_sharing_usage_limit_exceeded" ||
 		code === "subscription_sharing_usage_unavailable"

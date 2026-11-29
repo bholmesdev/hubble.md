@@ -15,6 +15,7 @@ export type ChatAccount = {
 export type ChatModel = { slug: string; name: string };
 // Bound stored text separately from the model's input token budget.
 export const CHAT_TEXT_LIMIT = 4_000_000;
+export const CHAT_LIMIT_ERROR = "This chat has reached its limit.";
 
 export const chatContextSchema = z
 	.array(z.record(z.string(), z.unknown()))
