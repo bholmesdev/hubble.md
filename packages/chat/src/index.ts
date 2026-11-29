@@ -105,11 +105,18 @@ export type ChatResult = {
 	context?: z.infer<typeof chatContextSchema>;
 };
 
+export type ChatPayload = {
+	round: number;
+	direction: "request" | "response";
+	json: string;
+};
+
 export type ChatDelta = {
 	id: string;
 	text: string;
 	context?: z.infer<typeof chatContextSchema>;
 	activity?: string;
+	payload?: ChatPayload;
 };
 
 // Replay original tool calls, results, and reasoning instead of rewriting them as chat text.

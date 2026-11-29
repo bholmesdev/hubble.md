@@ -112,6 +112,20 @@ it("sends explicit message history with storage off and streams reply deltas", a
 	});
 });
 
+it("reports the exact Responses request and terminal response to the payload observer", async () => {
+	const response = { id: "resp_1", output: [], status: "completed" };
+	mocks.create.mockResolvedValue(
+		stream([{ type: "response.completed", response }]),
+	);
+	const input = request();
+	const onPayload = vi.fn();
+	await service.send(input, { ...host, onPayload });
+	expect(onPayload.mock.calls).toEqual([
+		[input.id, 1, "request", mocks.create.mock.calls[0][0]],
+		[input.id, 1, "response", response],
+	]);
+});
+
 it("does not treat partial output as success or include failed assistant turns later", async () => {
 	mocks.create.mockResolvedValue(
 		stream([

@@ -81,6 +81,26 @@ export function setupChatIpc(
 		sender.once("did-start-loading", destroyed);
 		try {
 			return await service.send(input, {
+				onPayload:
+					import.meta.env.DEV && process.env.ELECTRON_RENDERER_URL
+						? (id, round, direction, body) => {
+								if (sender.isDestroyed() || body === undefined) return;
+								const json = JSON.stringify(body, null, 2);
+								const limit = 512_000;
+								sender.send("desktop:chat-delta", {
+									id,
+									text: "",
+									payload: {
+										round,
+										direction,
+										json:
+											json.length > limit
+												? `${json.slice(0, limit)}\n… Payload truncated`
+												: json,
+									},
+								});
+							}
+						: undefined,
 				onDelta: ({ tool, ...delta }) => {
 					if (!sender.isDestroyed())
 						sender.send("desktop:chat-delta", {

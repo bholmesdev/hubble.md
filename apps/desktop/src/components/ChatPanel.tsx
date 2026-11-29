@@ -3,6 +3,7 @@ import { useWindowCommands } from "@hubble.md/commands/react";
 import { Button, useCommandShortcutLabel } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
 import { useRef, useState } from "react";
+import MingcuteBugLine from "~icons/mingcute/bug-line";
 import MingcuteEditLine from "~icons/mingcute/edit-line";
 import MingcuteMicLine from "~icons/mingcute/mic-line";
 import MingcuteSidebarRightLine from "~icons/mingcute/sidebar-right-line";
@@ -42,6 +43,7 @@ import { ChatComposer } from "./ChatComposer";
 import { ChatConnectionControls } from "./ChatConnectionControls";
 import { ChatMark } from "./ChatMark";
 import { ChatModelPicker } from "./ChatModelPicker";
+import { ChatPayloads } from "./ChatPayloads";
 import { ChatReply } from "./ChatReply";
 import { ChatTranscript } from "./ChatTranscript";
 import { RightSidebarFrame } from "./RightSidebarFrame";
@@ -78,6 +80,7 @@ export function ChatPanel({
 		messages: typeof chat.messages;
 	} | null>(null);
 	const [scrolled, setScrolled] = useState(false);
+	const [debugOpen, setDebugOpen] = useState(false);
 	const closeTitle = useCommandShortcutLabel("Close Chat", "app.toggle-chat");
 	useWindowCommands([{ command: "app.toggle-chat", run: toggleChatPanel }], {
 		scope: "app",
@@ -162,23 +165,38 @@ export function ChatPanel({
 			id="chat-sidebar"
 			label="Chat"
 			resizeLabel="Resize chat panel"
-			className="text-sm"
+			className="text-sm [--chat-content-width:46rem]"
 			onExited={onExited}
 			open={open}
 			fullHeight={fullHeight}
 			toggle={
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					aria-label="Close Chat"
-					title={closeTitle}
-					aria-expanded={true}
-					aria-controls="chat-sidebar"
-					className="bg-muted text-foreground"
-					onClick={() => closeSidebar("right")}
-				>
-					<MingcuteSidebarRightLine className="size-4" />
-				</Button>
+				<div className="flex items-center gap-1">
+					{import.meta.env.DEV && ready ? (
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Show API payloads"
+							title={debugOpen ? "Hide API payloads" : "Show API payloads"}
+							aria-pressed={debugOpen}
+							className={debugOpen ? "bg-muted text-foreground" : undefined}
+							onClick={() => setDebugOpen(!debugOpen)}
+						>
+							<MingcuteBugLine aria-hidden="true" className="size-4" />
+						</Button>
+					) : null}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Close Chat"
+						title={closeTitle}
+						aria-expanded={true}
+						aria-controls="chat-sidebar"
+						className="bg-muted text-foreground"
+						onClick={() => closeSidebar("right")}
+					>
+						<MingcuteSidebarRightLine className="size-4" />
+					</Button>
+				</div>
 			}
 		>
 			<header
@@ -234,200 +252,215 @@ export function ChatPanel({
 						role="log"
 						aria-label="Chat messages"
 						aria-live="off"
-						className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4"
+						className="min-h-0 flex-1 overflow-y-auto"
 					>
-						{chat.messages.map((message) => (
-							<article
-								key={message.id}
-								aria-label={
-									message.role === "user" ? "Your message" : "Chat reply"
-								}
-								className="space-y-2"
-							>
-								<ChatAttachments
-									attachments={(message.attachments ?? []).filter(
-										(item) => item.offset === undefined,
-									)}
-								/>
-								{message.role === "user" ? (
-									<div className="rounded-lg bg-brand px-4 py-3 text-primary-foreground">
-										<ChatTranscript
-											text={message.text}
-											attachments={message.attachments ?? []}
-											onReveal={revealSelection}
-										/>
-									</div>
-								) : (
-									<ChatReply
-										message={message}
-										activity={session.activity}
-										onOpenLink={openLink}
-									/>
-								)}
-								{message.status === "stopped" || message.status === "failed" ? (
-									<p className="text-xs text-muted-foreground">
-										{message.status === "stopped"
-											? "Stopped"
-											: "Reply incomplete"}
-									</p>
-								) : null}
-							</article>
-						))}
-					</div>
-					<div className="shrink-0 space-y-2 border-t border-border px-4 pb-3 pt-2">
-						{alert ? (
-							<p
-								role="alert"
-								className={`text-xs ${atChatLimit ? "text-muted-foreground" : "text-destructive"}`}
-							>
-								{alert}
-								{atChatLimit ? (
-									<>
-										{" "}
-										<button
-											type="button"
-											className="cursor-pointer whitespace-nowrap underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-											disabled={newChatDisabled}
-											onClick={startNewChat}
-										>
-											Start new chat
-										</button>
-									</>
-								) : null}
-							</p>
-						) : null}
-						{recordingHere &&
-						(recording.status === "error" ||
-							recording.status === "starting" ||
-							recording.status === "stopping") ? (
-							<p
-								className="text-xs text-muted-foreground"
-								role={recording.status === "error" ? "alert" : "status"}
-							>
-								{recording.status === "starting"
-									? "Starting…"
-									: recording.status === "stopping"
-										? "Finishing transcript…"
-										: recording.error}
-							</p>
-						) : null}
-						{!models.length && !busy ? (
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() => void refreshChatConnection()}
-							>
-								Try again
-							</Button>
-						) : null}
-						{!fileReady && doc.status === "error" ? (
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={() => void loadPath(tab.path)}
-							>
-								Try opening file again
-							</Button>
-						) : null}
-						<ChatAttachments
-							attachments={attachments.filter(
-								(item) => item.offset === undefined,
-							)}
-							onRemove={removeAttachment}
-						/>
-						<ChatComposer
-							readOnly={transcribing}
-							placeholder={transcribing ? "Recording..." : "Let's discuss..."}
-							attachments={attachments}
-							onReveal={revealSelection}
-							key={tabId}
-							text={chat.draft}
-							onEdit={(draft, attachments) =>
-								updateTabChat(tabId, (current) => ({
-									...current,
-									draft,
-									attachments,
-								}))
-							}
-							onSend={send}
-						/>
-						<div className="flex items-center gap-3">
-							<ChatModelPicker
-								active={open}
-								models={models}
-								value={model}
-								disabled={
-									connection.sending || busy || !models.length || transcribing
-								}
-								onValueChange={(model) =>
-									updateTabChat(tabId, (current) => ({ ...current, model }))
-								}
-							/>
-							{error || (!models.length && !busy) ? (
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									aria-label="Chat settings"
-									title="Chat settings"
-									onClick={onOpenSettings}
+						<div className="mx-auto w-full max-w-(--chat-content-width) space-y-5 p-4">
+							{chat.messages.map((message, index) => (
+								<article
+									key={message.id}
+									aria-label={
+										message.role === "user" ? "Your message" : "Chat reply"
+									}
+									className="space-y-2"
 								>
-									···
+									<ChatAttachments
+										attachments={(message.attachments ?? []).filter(
+											(item) => item.offset === undefined,
+										)}
+									/>
+									{message.role === "user" ? (
+										<div className="ms-auto w-fit max-w-[min(85%,32rem)] rounded-lg bg-brand px-4 py-3 text-primary-foreground">
+											<ChatTranscript
+												text={message.text}
+												attachments={message.attachments ?? []}
+												onReveal={revealSelection}
+											/>
+										</div>
+									) : (
+										<ChatReply
+											message={message}
+											activity={session.activity}
+											onOpenLink={openLink}
+										/>
+									)}
+									{message.status === "stopped" ||
+									message.status === "failed" ? (
+										<p className="text-xs text-muted-foreground">
+											{message.status === "stopped"
+												? "Stopped"
+												: "Reply incomplete"}
+										</p>
+									) : null}
+									{import.meta.env.DEV && debugOpen ? (
+										<ChatPayloads
+											requestId={
+												message.role === "user"
+													? (chat.messages[index + 1]?.id ?? message.id)
+													: message.id
+											}
+											request={message.role === "user"}
+										/>
+									) : null}
+								</article>
+							))}
+						</div>
+					</div>
+					<div className="shrink-0 border-t border-border">
+						<div className="mx-auto w-full max-w-(--chat-content-width) space-y-2 px-4 pb-3 pt-2">
+							{alert ? (
+								<p
+									role="alert"
+									className={`text-xs ${atChatLimit ? "text-muted-foreground" : "text-destructive"}`}
+								>
+									{alert}
+									{atChatLimit ? (
+										<>
+											{" "}
+											<button
+												type="button"
+												className="cursor-pointer whitespace-nowrap underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+												disabled={newChatDisabled}
+												onClick={startNewChat}
+											>
+												Start new chat
+											</button>
+										</>
+									) : null}
+								</p>
+							) : null}
+							{recordingHere &&
+							(recording.status === "error" ||
+								recording.status === "starting" ||
+								recording.status === "stopping") ? (
+								<p
+									className="text-xs text-muted-foreground"
+									role={recording.status === "error" ? "alert" : "status"}
+								>
+									{recording.status === "starting"
+										? "Starting…"
+										: recording.status === "stopping"
+											? "Finishing transcript…"
+											: recording.error}
+								</p>
+							) : null}
+							{!models.length && !busy ? (
+								<Button
+									variant="outline"
+									size="sm"
+									onClick={() => void refreshChatConnection()}
+								>
+									Try again
 								</Button>
 							) : null}
-							<div className="ms-auto flex items-center gap-2">
-								{recordingHere && recording.status === "listening" ? (
-									<VoiceMeter />
-								) : null}
-								{desktopApi.platform === "darwin" ? (
+							{!fileReady && doc.status === "error" ? (
+								<Button
+									variant="ghost"
+									size="sm"
+									onClick={() => void loadPath(tab.path)}
+								>
+									Try opening file again
+								</Button>
+							) : null}
+							<ChatAttachments
+								attachments={attachments.filter(
+									(item) => item.offset === undefined,
+								)}
+								onRemove={removeAttachment}
+							/>
+							<ChatComposer
+								readOnly={transcribing}
+								placeholder={transcribing ? "Recording..." : "Let's discuss..."}
+								attachments={attachments}
+								onReveal={revealSelection}
+								key={tabId}
+								text={chat.draft}
+								onEdit={(draft, attachments) =>
+									updateTabChat(tabId, (current) => ({
+										...current,
+										draft,
+										attachments,
+									}))
+								}
+								onSend={send}
+							/>
+							<div className="flex items-center gap-3">
+								<ChatModelPicker
+									active={open}
+									models={models}
+									value={model}
+									disabled={
+										connection.sending || busy || !models.length || transcribing
+									}
+									onValueChange={(model) =>
+										updateTabChat(tabId, (current) => ({ ...current, model }))
+									}
+								/>
+								{error || (!models.length && !busy) ? (
 									<Button
 										variant="ghost"
 										size="icon-sm"
-										aria-label={
-											transcribing ? "Stop recording" : "Record message"
-										}
-										title={transcribing ? "Stop recording" : "Record message"}
-										disabled={
-											busy ||
-											session.checking ||
-											recording?.status === "stopping"
-										}
-										onClick={() =>
-											transcribing ? stopVoice() : void startVoice(tabId)
-										}
+										aria-label="Chat settings"
+										title="Chat settings"
+										onClick={onOpenSettings}
 									>
-										{transcribing ? (
-											<MingcuteStopFill className="size-4 text-destructive" />
-										) : (
-											<MingcuteMicLine className="size-4" />
-										)}
+										···
 									</Button>
 								) : null}
-								{showStopResponse ? (
-									<Button
-										size="icon-sm"
-										aria-label="Stop response"
-										title="Stop response"
-										onClick={stopChat}
-									>
-										<MingcuteStopFill aria-hidden="true" className="size-4" />
-									</Button>
-								) : (
-									<Button
-										size="icon-sm"
-										aria-label="Send message"
-										title="Send message"
-										disabled={
-											(!hasDraft && !transcribing) ||
-											!model ||
-											!fileReady ||
-											busy ||
-											session.checking
-										}
-										onClick={send}
-									>
-										<SendArrow />
-									</Button>
-								)}
+								<div className="ms-auto flex items-center gap-2">
+									{recordingHere && recording.status === "listening" ? (
+										<VoiceMeter />
+									) : null}
+									{desktopApi.platform === "darwin" ? (
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label={
+												transcribing ? "Stop recording" : "Record message"
+											}
+											title={transcribing ? "Stop recording" : "Record message"}
+											disabled={
+												busy ||
+												session.checking ||
+												recording?.status === "stopping"
+											}
+											onClick={() =>
+												transcribing ? stopVoice() : void startVoice(tabId)
+											}
+										>
+											{transcribing ? (
+												<MingcuteStopFill className="size-4 text-destructive" />
+											) : (
+												<MingcuteMicLine className="size-4" />
+											)}
+										</Button>
+									) : null}
+									{showStopResponse ? (
+										<Button
+											size="icon-sm"
+											aria-label="Stop response"
+											title="Stop response"
+											onClick={stopChat}
+										>
+											<MingcuteStopFill aria-hidden="true" className="size-4" />
+										</Button>
+									) : (
+										<Button
+											size="icon-sm"
+											aria-label="Send message"
+											title="Send message"
+											disabled={
+												(!hasDraft && !transcribing) ||
+												!model ||
+												!fileReady ||
+												busy ||
+												session.checking
+											}
+											onClick={send}
+										>
+											<SendArrow />
+										</Button>
+									)}
+								</div>
 							</div>
 						</div>
 					</div>

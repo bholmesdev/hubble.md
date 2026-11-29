@@ -10,6 +10,7 @@ import {
 	chatConnection,
 	refreshChatConnection,
 } from "./chatConnection";
+import { recordChatPayload } from "./chatDebug";
 import { handleChatFileRequest } from "./chatFiles";
 import { appStore, viewerStore, workspacePathStore } from "./state";
 import { EMPTY_CHAT, updateTabChat } from "./tabChat";
@@ -29,7 +30,15 @@ export const chatSession = store({
 
 export function initializeChatSession() {
 	const unsubscribe = desktopApi.onChatDelta(
-		({ id, text, context, activity }) => {
+		({ id, text, context, activity, payload }) => {
+			if (import.meta.env.DEV && payload) {
+				// The final IPC packet can arrive after the send promise resolves.
+				const tabs = tabsStore.get();
+				const messages = tabs.byId[tabs.activeTabId ?? ""]?.chat?.messages;
+				if (messages?.some((message) => message.id === id))
+					recordChatPayload(id, payload);
+				return;
+			}
 			const request = chatSession.get().request;
 			if (!request || request.id !== id || !isCurrent(request)) return;
 			if (activity) chatSession.set({ ...chatSession.get(), activity });
