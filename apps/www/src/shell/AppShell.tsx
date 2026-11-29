@@ -1,21 +1,12 @@
-import { createConvexSubscriber } from "@hubble.md/convex-client";
 import { withMarkdownExtension } from "@hubble.md/editor";
 import { AppShellFrame } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import { useEffect, useState } from "react";
-import { saveWorkspace } from "../connection/connection";
+import { useState } from "react";
 import {
-	applyRemoteChange,
-	clearCurrentPath,
-	getActionCtx,
 	loadPath,
-	loadWorkspaceSnapshot,
-	markRemoteDeleted,
-	refreshAssets,
 	refreshFiles,
 	reloadFromRemote,
 	savePathContent,
-	teardownActions,
 } from "../store/actions";
 import { viewerStore, workspaceStore } from "../store/state";
 import { EditorView } from "./EditorView";
@@ -25,40 +16,11 @@ import { Toolbar } from "./Toolbar";
 type Props = {
 	url: string;
 	workspaceId: string;
-	filePath: string | null;
 	onSelectFile: (path: string) => void;
 	onSwitch: (id: string) => void;
-	onWorkspaceLoaded: (workspaceId: string) => void;
+	onReloadWorkspace: () => void;
 	onDisconnect: () => void;
 };
-
-async function onRemoteFilesChanged() {
-	const ctx = getActionCtx();
-	if (!ctx) return;
-	const remote = await ctx.backend.getFiles(ctx.workspaceId, {
-		includeDeleted: true,
-	});
-	// One tombstone-inclusive fetch updates the sidebar and detects whether
-	// the current file was deleted.
-	const visible = remote
-		.filter((file) => !file.deleted)
-		.map((file) => ({
-			path: file.path,
-			contentHash: file.contentHash,
-			updatedAt: file.updatedAt,
-			deleted: file.deleted,
-		}));
-	workspaceStore.set((state) => ({ ...state, files: visible }));
-
-	const viewer = viewerStore.get();
-	if (!viewer.currentPath) return;
-	const current = remote.find((file) => file.path === viewer.currentPath);
-	if (!current || current.deleted) {
-		markRemoteDeleted(viewer.currentPath);
-		return;
-	}
-	applyRemoteChange(viewer.currentPath, current.content, current.contentHash);
-}
 
 function focusNewNoteInput(input: HTMLInputElement | null) {
 	input?.focus();
@@ -67,68 +29,15 @@ function focusNewNoteInput(input: HTMLInputElement | null) {
 export function AppShell({
 	url,
 	workspaceId,
-	filePath,
 	onSelectFile,
 	onSwitch,
-	onWorkspaceLoaded,
+	onReloadWorkspace,
 	onDisconnect,
 }: Props) {
 	const viewer = useStoreValue(viewerStore);
 	const workspace = useStoreValue(workspaceStore);
 	const [newNoteName, setNewNoteName] = useState<string | null>(null);
 	const [newNoteSubmitted, setNewNoteSubmitted] = useState(false);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: snapshot reloads only when workspace identity changes; file route changes load below
-	useEffect(() => {
-		void loadWorkspaceSnapshot(url, workspaceId, filePath).then((loaded) => {
-			if (!loaded) return;
-			saveWorkspace(workspaceId);
-			onWorkspaceLoaded(workspaceId);
-		});
-	}, [url, workspaceId]);
-
-	useEffect(() => {
-		if (workspace.snapshot?.id !== workspaceId) return;
-		if (filePath) {
-			if (viewerStore.get().currentPath !== filePath) void loadPath(filePath);
-			return;
-		}
-		clearCurrentPath();
-	}, [filePath, workspace.snapshot?.id, workspaceId]);
-
-	useEffect(() => {
-		return () => {
-			teardownActions();
-		};
-	}, []);
-
-	useEffect(() => {
-		if (!workspace.snapshot) return;
-		const subscriber = createConvexSubscriber(url);
-		const unsubscribe = subscriber.onFilesChanged(
-			workspace.snapshot.id,
-			() => {
-				void onRemoteFilesChanged();
-			},
-			(err) => {
-				console.error("subscription error:", err);
-			},
-		);
-		const unsubscribeAssets = subscriber.onAssetsChanged(
-			workspace.snapshot.id,
-			() => {
-				void refreshAssets();
-			},
-			(err) => {
-				console.error("asset subscription error:", err);
-			},
-		);
-		return () => {
-			unsubscribe();
-			unsubscribeAssets();
-			void subscriber.close();
-		};
-	}, [url, workspace.snapshot]);
 
 	const newNotePath = normalizeNotePath(newNoteName ?? "");
 	const newNoteConflict = workspace.files.some(
@@ -155,7 +64,7 @@ export function AppShell({
 		onSelectFile(path);
 	};
 
-	if (!workspace.snapshot) {
+	if (workspace.snapshot?.id !== workspaceId) {
 		return (
 			<main className="flex h-dvh items-center justify-center bg-background text-foreground">
 				<p className="text-sm text-muted-foreground">
@@ -184,9 +93,7 @@ export function AppShell({
 			{workspace.status === "error" && workspace.error && (
 				<ExternalChangeBanner
 					message={workspace.error}
-					onReload={() => {
-						void loadWorkspaceSnapshot(url, workspaceId, filePath);
-					}}
+					onReload={onReloadWorkspace}
 				/>
 			)}
 			{newNoteName !== null && (
