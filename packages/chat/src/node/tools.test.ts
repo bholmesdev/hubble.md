@@ -191,7 +191,7 @@ it("creates a new file without overwriting existing files or following a parent 
 	}
 });
 
-it("requires a current read before deletion and delegates to recoverable deletion instead of unlinking", async () => {
+it("requires a current read before deletion and delegates to the host instead of unlinking", async () => {
 	const remove = "*** Begin Patch\n*** Delete File: notes/a.md\n*** End Patch";
 	await expect(
 		tools.run("apply_patch", { patch: remove, expected_version: "unknown" }),

@@ -42,7 +42,7 @@ const descriptions = {
 	read_file:
 		"Read a workspace-relative text file, including unsaved editor text. Returns numbered range metadata and a full-file version. Default 200 lines; at most 12000 characters. Read before editing.",
 	apply_patch:
-		"Apply one Codex patch operation: *** Begin Patch, then *** Add File: relative/path with + prefixed content; *** Update File: relative/path with @@ context/-/+ lines; or *** Delete File: relative/path; then *** End Patch. Add refuses to overwrite. Update and Delete require expected_version from a fresh read_file. Deletion is recoverable with Hubble Undo. Only workspace text files; no moves or directory deletion.",
+		"Apply one Codex patch operation: *** Begin Patch, then *** Add File: relative/path with + prefixed content; *** Update File: relative/path with @@ context/-/+ lines; or *** Delete File: relative/path; then *** End Patch. Add refuses to overwrite. Update and Delete require expected_version from a fresh read_file. Deletion is finalized immediately, without an Undo window. Only workspace text files; no moves or directory deletion.",
 };
 export const workspaceTool: NamespaceTool = {
 	type: "namespace",

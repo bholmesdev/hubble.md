@@ -374,14 +374,18 @@ export function createDeleteActions(deps: DeleteDeps) {
 			claimed: false,
 		};
 		pending = deletion;
+		if (source === "agent") {
+			// Finalize while saves are still blocked; agent deletions have no Undo window.
+			await expireDeleteUndo(token);
+			return true;
+		}
 		const count = items.length;
 		deletion.toastId = toast(
 			`Deleted ${count === 1 ? "1 item" : `${count} items`}`,
 			{
-				// Agent replies may outlast the human Undo window.
-				duration: source === "agent" ? Infinity : HUMAN_UNDO_MS,
+				duration: HUMAN_UNDO_MS,
 				action: {
-					label: source === "agent" ? "Undo" : undoToastLabel(),
+					label: undoToastLabel(),
 					onClick: (event) => {
 						event.preventDefault();
 						void undoDelete(token);
@@ -391,7 +395,7 @@ export function createDeleteActions(deps: DeleteDeps) {
 				onDismiss: () => void expireDeleteUndo(token),
 			},
 		);
-		await desktopApi.setDeleteUndoAvailable(source === "human");
+		await desktopApi.setDeleteUndoAvailable(true);
 		await pinRemovalSaved;
 		return true;
 	};

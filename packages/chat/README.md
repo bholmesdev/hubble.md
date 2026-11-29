@@ -11,7 +11,7 @@ Headless ChatGPT connection and conversation runtime for Hubble.
 Desktop owns the panels, composer, Markdown rendering, labels, and callback page.
 It also owns tab/workspace identity, conversation persistence, IPC authentication,
 OS credential encryption, browser launch, file visibility rules, and the editor
-bridge for unsaved buffers, undo, and recoverable deletion.
+bridge for unsaved buffers, undoable edits, and deletion staging/finalization.
 
 `ChatService` owns one account and one active run. Its host supplies workspace
 identity, a tool factory, streamed-event handling, and workspace refresh handling.

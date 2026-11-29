@@ -18,8 +18,7 @@ afterEach(async () => {
 it.each([
 	"human",
 	"agent",
-	"agent-dismiss",
-] as const)("keeps the correct Undo lifetime for %s deletion", async (source) => {
+] as const)("shows Undo only for human deletions (%s)", async (source) => {
 	vi.resetModules();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	localStorage.clear();
@@ -66,37 +65,20 @@ it.each([
 		[...document.querySelectorAll("button")].find((button) =>
 			button.textContent?.startsWith("Undo"),
 		);
-	expect(undo()).toBeDefined();
-	expect(api.setDeleteUndoAvailable).toHaveBeenLastCalledWith(
-		source === "human",
-	);
-	if (source !== "human") expect(undo()?.textContent).toBe("Undo");
-	await act(async () => {
-		await vi.advanceTimersByTimeAsync(60_000);
-	});
-	if (source === "human") {
-		expect(api.finalizeDelete).toHaveBeenCalledWith("delete-token");
-		expect(undo()).toBeUndefined();
+	if (source === "agent") {
+		expect(document.querySelector("[data-sonner-toast]")).toBeNull();
+		expect(api.finalizeDelete).toHaveBeenCalledExactlyOnceWith("delete-token");
+		expect(api.restoreDelete).not.toHaveBeenCalled();
+		expect(api.setDeleteUndoAvailable).toHaveBeenLastCalledWith(false);
+		expect(await actions.undoDelete()).toBe(false);
 	} else {
-		expect(api.finalizeDelete).not.toHaveBeenCalled();
 		expect(undo()).toBeDefined();
-		if (source === "agent-dismiss") {
-			const dismiss = document.querySelector<HTMLButtonElement>(
-				'[aria-label="Dismiss notification"]',
-			);
-			expect(dismiss).not.toBeNull();
-			await act(async () => {
-				dismiss?.click();
-				await vi.advanceTimersByTimeAsync(500);
-			});
-			expect(undo()).toBeUndefined();
-			expect(api.finalizeDelete).toHaveBeenCalledExactlyOnceWith(
-				"delete-token",
-			);
-			expect(api.restoreDelete).not.toHaveBeenCalled();
-		} else {
-			await act(async () => undo()?.click());
-			expect(api.restoreDelete).toHaveBeenCalledWith("delete-token");
-		}
+		expect(api.setDeleteUndoAvailable).toHaveBeenLastCalledWith(true);
+		expect(api.finalizeDelete).not.toHaveBeenCalled();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(60_000);
+		});
+		expect(api.finalizeDelete).toHaveBeenCalledExactlyOnceWith("delete-token");
+		expect(undo()).toBeUndefined();
 	}
 });

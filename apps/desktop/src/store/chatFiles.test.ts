@@ -111,7 +111,7 @@ it("does not change the buffer or disk when stopped during save preflight", asyn
 	expect(s.viewerStore.get().content).toBe("Unsaved version");
 });
 
-it("stages tool deletions with the normal Undo flow and leaves a different open note intact", async () => {
+it("finalizes tool deletions and leaves a different open note intact", async () => {
 	const s = await setup();
 	s.viewerStore.set((doc) => ({
 		...doc,
@@ -130,8 +130,9 @@ it("stages tool deletions with the normal Undo flow and leaves a different open 
 	]);
 	expect(s.viewerStore.get().content).toBe("Other note");
 	const { undoDelete } = await import("./actions");
-	expect(await undoDelete()).toBe(true);
-	expect(s.api.restoreDelete).toHaveBeenCalledWith("delete-token");
+	expect(await undoDelete()).toBe(false);
+	expect(s.api.finalizeDelete).toHaveBeenCalledWith("delete-token");
+	expect(s.api.restoreDelete).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -272,26 +273,6 @@ it("returns to the new-tab page without losing the chat when its own file is del
 	]);
 	const { serialize: saveState } = await import("./persistence");
 	const saved = saveState(s.appStore.get());
-	const { undoDelete } = await import("./actions");
-	s.appStore.set((state) => ({
-		...state,
-		tabs: {
-			...state.tabs,
-			byId: {
-				...state.tabs.byId,
-				[id]: {
-					...state.tabs.byId[id],
-					chat: { ...chat, draft: "Newer draft" },
-				},
-			},
-		},
-	}));
-	expect(await undoDelete()).toBe(true);
-	expect(s.appStore.get().tabs.byId[id]).toMatchObject({
-		path: s.request.path,
-		chat: { draft: "Newer draft" },
-	});
-	// The saved new-tab conversation remains independently restorable after the delete.
 
 	const restored = await loadStoreActions(
 		createDesktopApi(),
