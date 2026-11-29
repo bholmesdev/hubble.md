@@ -24,6 +24,7 @@ export {
 export { HeadingExtension } from "./Heading.js";
 export { resetEditorHistory } from "./history.js";
 export { InlineCodeExtension } from "./InlineCode.js";
+export { withImageUploads } from "./imageUploads.js";
 export {
 	createLinkMark,
 	getActiveLinkRange,

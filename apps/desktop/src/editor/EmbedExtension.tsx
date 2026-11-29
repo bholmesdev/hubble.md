@@ -1,9 +1,22 @@
+import { createReadResource, useReadResource } from "@hubble.md/core/resources";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { desktopApi } from "../desktopApi";
 import { IframeView, MIN_IFRAME_HEIGHT, toAssetUrl } from "./IframeView";
 import "./EmbedExtension.css";
+
+const embedPaths = createReadResource(async (key: string) => {
+	const [htmlPath, rootPath] = JSON.parse(key) as [string, string];
+	const [absolutePath, absoluteRootPath] = await Promise.all([
+		desktopApi.resolvePath(htmlPath),
+		desktopApi.resolvePath(rootPath),
+	]);
+	if (!isPathWithin(absoluteRootPath, absolutePath)) {
+		throw new Error("Iframe embed src must stay inside the workspace.");
+	}
+	return absolutePath;
+});
 
 type EmbedAttrs = {
 	kind?: "iframe";
@@ -76,80 +89,58 @@ function IframeEmbed({
 	workspacePath: string | null;
 }) {
 	const src = attrs.src ?? "";
-	const [error, setError] = useState<string | null>(() =>
-		isValidIframeSrc(src)
-			? null
-			: "Iframe embed src must be a local .html path.",
-	);
+	const [runtimeError, setError] = useState<string | null>(null);
 	const [height, setHeight] = useState(MIN_IFRAME_HEIGHT);
-	const [resolvedEmbed, setResolvedEmbed] = useState<{
-		path: string;
-		suffix: string;
-	} | null>(null);
 	const [reloadKey, setReloadKey] = useState(0);
+	const valid = isValidIframeSrc(src);
+	const { path, suffix } = splitIframeSrc(src);
+	const directory = dirname(filePath);
+	const resolution = useReadResource(
+		embedPaths,
+		valid
+			? JSON.stringify([joinPath(directory, path), workspacePath ?? directory])
+			: null,
+	);
+	const resolvedPath = resolution.status === "ready" ? resolution.value : null;
+	const error = !valid
+		? "Iframe embed src must be a local .html path."
+		: resolution.status === "error"
+			? resolution.error instanceof Error
+				? resolution.error.message
+				: String(resolution.error)
+			: runtimeError;
 
-	useEffect(() => {
-		let cancelled = false;
-		if (!isValidIframeSrc(src)) return;
-
-		const { path, suffix } = splitIframeSrc(src);
-		const htmlPath = joinPath(dirname(filePath), path);
-		const rootPath = workspacePath ?? dirname(filePath);
+	const watchEmbed = (node: HTMLElement | null) => {
+		if (!node || !resolvedPath) return;
+		let disposed = false;
+		let stop: (() => void) | undefined;
 		void desktopApi
-			.resolvePath(htmlPath)
-			.then(async (absolutePath) => {
-				const absoluteRootPath = await desktopApi.resolvePath(rootPath);
-				if (!isPathWithin(absoluteRootPath, absolutePath)) {
-					throw new Error("Iframe embed src must stay inside the workspace.");
+			.watchPath(resolvedPath, { recursive: false }, (paths) => {
+				if (!disposed && paths.includes(resolvedPath)) {
+					setReloadKey((current) => current + 1);
 				}
-				return { path: absolutePath, suffix };
 			})
-			.then((resolvedEmbed) => {
-				if (!cancelled) setResolvedEmbed(resolvedEmbed);
+			.then((unsubscribe) => {
+				if (disposed) unsubscribe();
+				else stop = unsubscribe;
 			})
 			.catch((error) => {
-				if (!cancelled) {
-					setError(error instanceof Error ? error.message : String(error));
-				}
+				if (!disposed) console.error("Failed to watch embedded app:", error);
 			});
-
-		return () => {
-			cancelled = true;
-		};
-	}, [filePath, src, workspacePath]);
-
-	useEffect(() => {
-		if (!resolvedEmbed) return;
-		let disposed = false;
-		let unwatch: null | (() => void) = null;
-
-		const setup = async () => {
-			unwatch = await desktopApi.watchPath(
-				resolvedEmbed.path,
-				{ recursive: false },
-				(paths) => {
-					if (!paths.includes(resolvedEmbed.path)) return;
-					setReloadKey((current) => current + 1);
-				},
-			);
-			if (disposed) unwatch();
-		};
-
-		void setup();
 		return () => {
 			disposed = true;
-			if (unwatch) unwatch();
+			stop?.();
 		};
-	}, [resolvedEmbed]);
+	};
 
 	return (
-		<NodeViewWrapper className="hubble-embed">
+		<NodeViewWrapper ref={watchEmbed} className="hubble-embed">
 			{error ? (
 				<p className="hubble-embed-error">{error}</p>
 			) : (
 				<IframeView
 					className="hubble-iframe-embed"
-					htmlAppPath={resolvedEmbed?.path ?? ""}
+					htmlAppPath={resolvedPath ?? ""}
 					onError={setError}
 					onHeightChange={(nextHeight) =>
 						setHeight((current) =>
@@ -157,13 +148,7 @@ function IframeEmbed({
 						)
 					}
 					src={
-						resolvedEmbed
-							? embedAssetUrl(
-									resolvedEmbed.path,
-									resolvedEmbed.suffix,
-									reloadKey,
-								)
-							: ""
+						resolvedPath ? embedAssetUrl(resolvedPath, suffix, reloadKey) : ""
 					}
 					style={{ blockSize: `${height}px` }}
 					title={src || "Hubble iframe embed"}

@@ -1,8 +1,11 @@
 import { Button } from "@hubble.md/ui";
-import { useEffect, useState } from "react";
+import { useStoreValue } from "@simplestack/store/react";
 import { getPrimaryButton } from "../components/UpdatesSection";
 import { desktopApi } from "../desktopApi";
-import type { DesktopUpdateState } from "../desktopApi/types";
+import {
+	checkUpdateForExpiredDiagram,
+	updateStateStore,
+} from "../store/desktopRuntime";
 
 const RELEASES_URL = "https://github.com/bholmesdev/hubble.md/releases/latest";
 
@@ -12,25 +15,10 @@ const RELEASES_URL = "https://github.com/bholmesdev/hubble.md/releases/latest";
  * carries a renewed key, so the way out is updating.
  */
 export function DiagramLicenseNotice({ path }: { path: string }) {
-	const [update, setUpdate] = useState<DesktopUpdateState | null>(null);
-
-	useEffect(() => {
-		let active = true;
-		void desktopApi.getUpdateState().then((state) => {
-			if (!active) return;
-			setUpdate(state);
-			// Start looking right away, so "Restart to Update" is usually ready
-			// by the time it's needed.
-			if (state.isSupported && state.status === "idle") {
-				void desktopApi.checkForUpdates();
-			}
-		});
-		const stop = desktopApi.onUpdateStateChange(setUpdate);
-		return () => {
-			active = false;
-			stop();
-		};
-	}, []);
+	const update = useStoreValue(updateStateStore);
+	const attachNotice = (node: HTMLDivElement | null) => {
+		if (node) checkUpdateForExpiredDiagram();
+	};
 
 	// Builds without the updater (Linux packages, winget) download by hand.
 	const button =
@@ -60,7 +48,10 @@ export function DiagramLicenseNotice({ path }: { path: string }) {
 				: null;
 
 	return (
-		<div className="flex flex-1 items-center justify-center p-6">
+		<div
+			ref={attachNotice}
+			className="flex flex-1 items-center justify-center p-6"
+		>
 			<div className="flex w-full max-w-sm flex-col gap-4">
 				<div className="flex flex-col gap-1.5">
 					<h2 className="text-xl font-semibold tracking-tight text-foreground">

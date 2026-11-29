@@ -1,18 +1,11 @@
-import {
-	computePosition,
-	flip,
-	offset,
-	shift,
-	type VirtualElement,
-} from "@floating-ui/dom";
+import { computePosition, flip, offset, shift } from "@floating-ui/dom";
+import { useElementMeasurement } from "@hubble.md/core/layout";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { keymatch } from "keymatch";
 import {
 	type ComponentType,
 	type CSSProperties,
-	useEffect,
-	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -32,6 +25,7 @@ import MingcuteStrikethroughLine from "~icons/mingcute/strikethrough-line";
 import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
 import { Separator } from "../primitives/separator";
+import { editorFloatingReference } from "./editorFloatingReference";
 import { OPEN_FORMAT_COMMAND_MENU_EVENT } from "./FormatCommandMenu";
 import {
 	applyFormatCommand,
@@ -209,25 +203,21 @@ export function SelectionFormattingToolbar({
 	// revision on every relevant change so the button highlights stay current
 	// even when the toolbar's position does not move.
 	const [, setRevision] = useState(0);
-	const [toolbarEl, setToolbarEl] = useState<HTMLDivElement | null>(null);
 	// Show everything until the viewport has been measured.
 	const [viewportWidth, setViewportWidth] = useState(Number.POSITIVE_INFINITY);
 	const shownGroups = fittingGroups(viewportWidth, Boolean(onComment));
 	const openRef = useRef(false);
 
-	useLayoutEffect(() => {
-		if (!viewport) return;
-		const measure = () => {
-			if (viewport.clientWidth > 0) setViewportWidth(viewport.clientWidth);
-		};
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(viewport);
-		return () => observer.disconnect();
-	}, [viewport]);
+	useElementMeasurement(
+		viewport,
+		(element) => element.clientWidth,
+		(width) => {
+			if (width !== null && width > 0) setViewportWidth(width);
+		},
+	);
 
-	useEffect(() => {
-		if (!editor) return;
+	const attachToolbar = (toolbarEl: HTMLDivElement | null) => {
+		if (!editor || !toolbarEl) return;
 		let pointerDown = false;
 		let showTimer: number | null = null;
 		let pointerUpTimer: number | null = null;
@@ -247,44 +237,13 @@ export function SelectionFormattingToolbar({
 		};
 
 		const positionToolbar = () => {
-			if (!viewport || !toolbarEl) return;
+			if (!viewport) return;
 
-			const reference: VirtualElement = {
-				contextElement: viewport,
-				getBoundingClientRect() {
-					const { from, to } = editor.state.selection;
-					const start = editor.view.coordsAtPos(from);
-					const end = editor.view.coordsAtPos(to);
-					const left = Math.min(start.left, end.left);
-					const right = Math.max(start.right, end.right);
-					const top = Math.min(start.top, end.top);
-					const bottom = Math.max(start.bottom, end.bottom);
-					return {
-						x: left,
-						y: top,
-						left,
-						top,
-						right,
-						bottom,
-						width: right - left,
-						height: bottom - top,
-						toJSON() {
-							// Floating UI expects a plain DOMRect snapshot; returning `this`
-							// leaks the mutable reference and violates compiler purity.
-							return {
-								x: left,
-								y: top,
-								left,
-								top,
-								right,
-								bottom,
-								width: right - left,
-								height: bottom - top,
-							};
-						},
-					};
-				},
-			};
+			const reference = editorFloatingReference(
+				editor,
+				viewport,
+				() => editor.state.selection,
+			);
 
 			void computePosition(reference, toolbarEl, {
 				strategy: "absolute",
@@ -408,13 +367,13 @@ export function SelectionFormattingToolbar({
 			viewport?.removeEventListener("scroll", handleUpdate);
 			window.removeEventListener("resize", handleUpdate);
 		};
-	}, [editor, viewport, toolbarEl]);
+	};
 
 	if (!editor) return null;
 
 	return (
 		<div
-			ref={setToolbarEl}
+			ref={attachToolbar}
 			role="toolbar"
 			aria-label="Text formatting"
 			aria-hidden={!open}

@@ -1,12 +1,7 @@
 import { useEventListener } from "@hubble.md/core/events";
 import { useResizeObserver } from "@hubble.md/core/layout";
 import type { Editor } from "@tiptap/core";
-import {
-	type CSSProperties,
-	type RefObject,
-	useLayoutEffect,
-	useState,
-} from "react";
+import { type CSSProperties, type RefObject, useState } from "react";
 import MingcuteChat3Line from "~icons/mingcute/chat-3-line";
 import { cn } from "../lib/utils";
 import type { ReviewComment } from "./reviewComments";
@@ -52,33 +47,24 @@ export function ReviewCommentGutter({
 
 	// Measured from live DOM after layout, not during render: badge positions
 	// come from where the text actually landed.
-	const remeasure = () => {
+	const remeasure = (gutter?: HTMLDivElement) => {
 		setLayout(
 			measureGutter({
 				editor,
-				viewport: viewportRef.current,
+				viewport:
+					viewportRef.current ??
+					gutter?.closest<HTMLDivElement>(".editorViewport") ??
+					null,
 				comments,
 				hoveredBlock: popoverOpen ? null : hoveredBlock,
 			}),
 		);
 	};
 
-	// Reserve gutter space so badges never sit on top of text, then remeasure
-	// before paint so positions reflect the reflow. Keyed on comment count only:
-	// toggling this per hover would reflow text mid-hover and cause jitter.
-	useLayoutEffect(() => {
-		const viewport = viewportRef.current;
-		if (!viewport) return;
-		const hasComments = comments.length > 0;
-		const changed = viewport.hasAttribute("data-review-gutter") !== hasComments;
-		viewport.toggleAttribute("data-review-gutter", hasComments);
-		if (changed) {
-			void viewport.offsetHeight;
-			remeasure();
-		}
-		return () => viewport.removeAttribute("data-review-gutter");
-		// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	}, [comments.length, remeasure, viewportRef]);
+	const attachGutter = (gutter: HTMLDivElement | null) => {
+		if (!gutter) return;
+		remeasure(gutter);
+	};
 
 	if (popoverOpen && hoveredBlock !== null) setHoveredBlock(null);
 
@@ -136,9 +122,7 @@ export function ReviewCommentGutter({
 		passive: true,
 	});
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: React Compiler stabilizes render-local callbacks.
-	useLayoutEffect(remeasure, [remeasure]);
-	useLayoutChange(viewportRef, remeasure);
+	useLayoutChange(viewportRef, () => remeasure());
 
 	// Held so the add button fades out from its last position instead of
 	// vanishing the moment the pointer leaves.
@@ -149,7 +133,11 @@ export function ReviewCommentGutter({
 	const hoverTop = layout.hoverTop ?? restingTop;
 
 	return (
-		<div className="pointer-events-none absolute inset-0 z-3">
+		<div
+			ref={attachGutter}
+			data-review-gutter={comments.length > 0 || undefined}
+			className="pointer-events-none absolute inset-0 z-3"
+		>
 			{layout.badges.map((badge) => (
 				<button
 					key={`${badge.comment.id}:${badge.comment.from}`}

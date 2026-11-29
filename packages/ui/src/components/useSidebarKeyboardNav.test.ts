@@ -5,7 +5,6 @@ import {
 	createElement,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type ReactNode,
-	useRef,
 } from "react";
 // @ts-expect-error This package does not ship @types/react-dom; the test only
 // needs createRoot's render/unmount surface.
@@ -42,15 +41,13 @@ describe("useSidebarKeyboardNav", () => {
 		roots.push(root);
 
 		function Harness() {
-			const navRef = useRef<HTMLDivElement>(null);
 			onKeyDown = useSidebarKeyboardNav({
 				items: ["a", "b", "c"],
 				onSelect: vi.fn(),
 				onNavigate,
-				navRef,
 				getItemKey: (item) => item,
 			}).onKeyDown;
-			return createElement("div", { ref: navRef });
+			return null;
 		}
 
 		act(() => root.render(createElement(Harness)));
@@ -74,14 +71,12 @@ describe("useSidebarKeyboardNav", () => {
 		roots.push(root);
 
 		function Harness({ items }: { items: string[] }) {
-			const navRef = useRef<HTMLDivElement>(null);
 			onKeyDown = useSidebarKeyboardNav({
 				items,
 				onSelect,
-				navRef,
 				getItemKey: (item) => item,
 			}).onKeyDown;
-			return createElement("div", { ref: navRef });
+			return null;
 		}
 
 		act(() => root.render(createElement(Harness, { items: ["a", "b", "c"] })));
@@ -102,15 +97,13 @@ describe("useSidebarKeyboardNav", () => {
 		roots.push(root);
 
 		function Harness() {
-			const navRef = useRef<HTMLDivElement>(null);
 			onKeyDown = useSidebarKeyboardNav({
 				items: ["a", "section", "b"],
 				onSelect: vi.fn(),
 				onNavigate,
-				navRef,
 				getItemKey: (item) => (item === "section" ? null : item),
 			}).onKeyDown;
-			return createElement("div", { ref: navRef });
+			return null;
 		}
 
 		act(() => root.render(createElement(Harness)));

@@ -1,12 +1,6 @@
 import { Button, useCommandShortcutLabel } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import {
-	type CSSProperties,
-	type ReactNode,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type CSSProperties, type ReactNode, useRef } from "react";
 import MingcuteSidebarLeftCollapseLine from "~icons/mingcute/sidebar-left-collapse-line";
 import MingcuteSidebarLeftLine from "~icons/mingcute/sidebar-left-line";
 import { desktopApi } from "../desktopApi";
@@ -14,6 +8,7 @@ import { useCompactWorkspace } from "../lib/layout";
 import { fileSidebarOpen } from "../lib/sidebarMachine";
 import { windowControlsInset } from "../lib/windowChrome";
 import { setSidebarView, toggleSidebar } from "../store/actions";
+import { fullScreenStore } from "../store/fullscreen";
 import { sidebarsStore, sidebarViewStore } from "../store/state";
 import { tabsStore } from "../store/tabStore";
 import { AllTabsMenu } from "./AllTabsMenu";
@@ -56,7 +51,7 @@ export function WindowTitleBar({
 	const sidebarOpen = useStoreValue(sidebarsStore, fileSidebarOpen);
 	const sidebarView = useStoreValue(sidebarViewStore);
 	const hasTabs = useStoreValue(tabsStore, (tabs) => tabs.order.length > 0);
-	const isFullScreen = useIsFullScreen();
+	const isFullScreen = useStoreValue(fullScreenStore);
 	const compact = useCompactWorkspace();
 	// Spans the sidebar, so the view toggle can right-align with the sidebar header.
 	const spansSidebar = sidebarOpen && !compact;
@@ -186,7 +181,7 @@ export function WindowTitleBar({
  */
 export function SidebarOverlayTitleRow() {
 	const sidebarView = useStoreValue(sidebarViewStore);
-	const isFullScreen = useIsFullScreen();
+	const isFullScreen = useStoreValue(fullScreenStore);
 	return (
 		<div
 			className="flex h-9 shrink-0 items-center gap-2 border-e border-sidebar-border pe-2.5"
@@ -203,14 +198,4 @@ export function SidebarOverlayTitleRow() {
 			</div>
 		</div>
 	);
-}
-
-// Traffic lights are hidden in fullscreen, so drop their reserved inset.
-function useIsFullScreen() {
-	const [isFullScreen, setIsFullScreen] = useState(false);
-	useEffect(() => {
-		void desktopApi.getFullScreen().then(setIsFullScreen);
-		return desktopApi.onFullScreenChange(setIsFullScreen);
-	}, []);
-	return isFullScreen;
 }

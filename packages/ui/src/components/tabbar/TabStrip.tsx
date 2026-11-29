@@ -4,13 +4,12 @@ import {
 	type CSSProperties,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type RefObject,
-	useEffect,
-	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
 import MingcuteAddLine from "~icons/mingcute/add-line";
 import MingcuteCloseLine from "~icons/mingcute/close-line";
+import { focusAndSelect } from "../../lib/dom";
 import { cn } from "../../lib/utils";
 import { Button } from "../../primitives/button";
 import { animateTabs } from "./animateTabs";
@@ -69,12 +68,11 @@ export function TabStrip({
 	onRename,
 }: TabStripProps) {
 	const stripRef = useRef<HTMLDivElement | null>(null);
-	const renameInputRef = useRef<HTMLInputElement | null>(null);
 	const [editingId, setEditingId] = useState<string | null>(null);
 	const [draft, setDraft] = useState("");
 	const [collapsed, setCollapsed] = useState(false);
 	const collapsedRef = useRef(false);
-	const previousCollapsed = useRef(false);
+	const stopAnimation = useRef<(() => void) | null>(null);
 	const tabCount = tabs.length;
 	const tabDrag = useTabDrag(
 		tabs.map((tab) => tab.id),
@@ -83,11 +81,29 @@ export function TabStrip({
 		onReorder,
 	);
 
+	const attachStrip = (strip: HTMLDivElement | null) => {
+		if (!strip) return;
+		stripRef.current = strip;
+		return () => {
+			stopAnimation.current?.();
+			stopAnimation.current = null;
+			stripRef.current = null;
+		};
+	};
+
 	const updateCollapsed = (next: boolean) => {
 		if (next === collapsedRef.current) return;
 		collapsedRef.current = next;
 		// Let the caller move focus before the tabs become inert.
 		onCollapsedChange?.(next);
+
+		// Reset any in-flight transforms before reading the next path. Hiding
+		// the strip keeps its geometry, so this can run at the resize threshold.
+		stopAnimation.current?.();
+		const strip = stripRef.current;
+		const target = collapseTargetRef?.current;
+		stopAnimation.current =
+			strip && target ? animateTabs(strip, target, next) : null;
 		setCollapsed(next);
 	};
 	const canCollapse = Boolean(onCollapsedChange) && tabCount > 0;
@@ -98,25 +114,10 @@ export function TabStrip({
 		(next) => updateCollapsed(next ?? false),
 	);
 
-	useLayoutEffect(() => {
-		const changed = previousCollapsed.current !== collapsed;
-		previousCollapsed.current = collapsed;
-		const strip = stripRef.current;
-		const target = collapseTargetRef?.current;
-		if (!changed || !strip || !target) return;
-		return animateTabs(strip, target, collapsed);
-	}, [collapsed, collapseTargetRef]);
-
 	const anchor = Math.max(
 		0,
 		tabs.findIndex((tab) => tab.id === activeTabId),
 	);
-
-	useEffect(() => {
-		if (!editingId) return;
-		renameInputRef.current?.focus();
-		renameInputRef.current?.select();
-	}, [editingId]);
 
 	if (editingId && !tabs.some((tab) => tab.id === editingId)) {
 		setEditingId(null);
@@ -185,7 +186,7 @@ export function TabStrip({
 					}}
 				>
 					<div
-						ref={stripRef}
+						ref={attachStrip}
 						role="tablist"
 						aria-label="Open notes"
 						aria-hidden={collapsed || undefined}
@@ -253,7 +254,7 @@ export function TabStrip({
 										) : null}
 										{editing ? (
 											<input
-												ref={renameInputRef}
+												ref={focusAndSelect}
 												className="h-5 min-w-0 flex-1 select-text rounded-sm bg-transparent px-[min(1.25rem,20cqw)] text-xs text-foreground outline-none group-data-[selected=true]:pr-10 @min-[96px]/tab:pr-10"
 												value={draft}
 												aria-label={`Rename ${tab.label}`}

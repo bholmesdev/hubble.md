@@ -69,7 +69,6 @@ function createPtySession(
 		// node-pty is a native module: require or spawn can fail when its
 		// prebuilt binary is missing or built for a different ABI. Fail soft so
 		// terminal-start can reject with a readable error instead of crashing.
-		// eslint-disable-next-line @typescript-eslint/no-var-requires
 		const pty = require("node-pty");
 		ensureSpawnHelperExecutable();
 		const shell = getDefaultShell();
