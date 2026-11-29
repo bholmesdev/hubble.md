@@ -284,6 +284,8 @@ export class WorkspaceTools {
 			path.isAbsolute(relative) ||
 			path.win32.isAbsolute(relative) ||
 			relative.includes("\\") ||
+			// A colon can switch Windows drives or address an NTFS stream.
+			relative.includes(":") ||
 			relative.split("/").includes("..")
 		)
 			throw new Error("Use a relative path inside the workspace.");

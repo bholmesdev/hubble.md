@@ -191,6 +191,23 @@ it("creates a new file without overwriting existing files or following a parent 
 	}
 });
 
+it("rejects drive-relative and alternate-stream Add File paths before writing", async () => {
+	for (const file of [
+		"C:escaped.md",
+		"C:notes/new.md",
+		"notes/a.md:hidden.md",
+	]) {
+		await expect(
+			tools.run("apply_patch", {
+				patch: `*** Begin Patch\n*** Add File: ${file}\n+Unexpected\n*** End Patch`,
+			}),
+		).rejects.toThrow(/relative|workspace/i);
+	}
+	expect(await fs.readFile(path.join(root, "notes/a.md"), "utf8")).toBe(
+		"# Leonardo\nHe lived in Milan.\n",
+	);
+});
+
 it("requires a current read before deletion and delegates to the host instead of unlinking", async () => {
 	const remove = "*** Begin Patch\n*** Delete File: notes/a.md\n*** End Patch";
 	await expect(
