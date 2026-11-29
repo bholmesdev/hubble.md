@@ -50,13 +50,13 @@ it("shows Send for a follow-up draft and restores editable review after dictatio
 			updateTabChat(tabId, (chat) => ({ ...chat, draft: "Follow-up" }));
 		});
 		expect(button("Stop response")).toBeNull();
-		expect(button("Send message")?.disabled).toBe(true);
+		expect(button("Send message")?.disabled).toBe(false);
 		await act(async () => {
 			updateTabChat(tabId, (chat) => ({ ...chat, draft: "" }));
 			voice.set(recording);
 		});
 		expect(button("Stop response")).toBeNull();
-		expect(button("Send message")?.disabled).toBe(true);
+		expect(button("Send message")?.disabled).toBe(false);
 		await act(async () => {
 			chatConnection.set({ ...chatConnection.get(), sending: false });
 		});

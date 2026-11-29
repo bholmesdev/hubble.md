@@ -61,6 +61,7 @@ export function initializeChatSession() {
 		)
 			.then((reply) => desktopApi.chatFileReply(reply))
 			.catch(() => {
+				if (chatSession.get().request?.id !== request.requestId) return;
 				stopChat();
 				chatSession.set({
 					...chatSession.get(),
@@ -107,7 +108,56 @@ export function stopChat() {
 	void desktopApi.chatStop(request.id).catch(() => {});
 }
 
+let activeSend: Promise<void> | undefined;
+
 export async function sendChat(tabId: string, model: string) {
+	const { sending, revision, busy, account } = chatConnection.get();
+	if (sending) {
+		const tabs = tabsStore.get();
+		const tab = tabs.byId[tabId];
+		const draft = tab?.chat?.draft;
+		const attachments = tab?.chat?.attachments;
+		const workspace = workspacePathStore.get();
+		const previous = activeSend;
+		if (
+			!previous ||
+			busy ||
+			tabs.activeTabId !== tabId ||
+			!account?.connected ||
+			!account.sharing ||
+			!draft?.trim() ||
+			!model
+		)
+			return;
+
+		stopChat();
+		// A Stop acknowledgement only signals cancellation. Wait for the old reply
+		// to release the service and save any completed tool calls into history.
+		await previous;
+		const current = tabsStore.get().byId[tabId];
+		if (
+			current?.path !== tab?.path ||
+			current?.chat?.draft !== draft ||
+			current?.chat?.attachments !== attachments ||
+			workspacePathStore.get() !== workspace ||
+			chatConnection.get().revision !== revision ||
+			chatConnection.get().sending ||
+			!rightSidebarOpen(sidebarsStore.get())
+		)
+			return;
+	}
+
+	if (chatSession.get().checking) return;
+	const send = sendReply(tabId, model);
+	activeSend = send;
+	try {
+		await send;
+	} finally {
+		if (activeSend === send) activeSend = undefined;
+	}
+}
+
+async function sendReply(tabId: string, model: string) {
 	const connection = chatConnection.get();
 	const tabs = tabsStore.get();
 	const chat = tabs.byId[tabId]?.chat ?? EMPTY_CHAT;

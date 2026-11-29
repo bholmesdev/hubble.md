@@ -109,7 +109,6 @@ export function ChatPanel({
 	const hasDraft = Boolean(chat.draft.trim());
 	const showStopResponse = connection.sending && !hasDraft && !transcribing;
 	const send = () => {
-		if (connection.sending) return;
 		if (transcribing) sendVoice(model);
 		else void sendChat(tabId, model);
 	};
@@ -398,7 +397,6 @@ export function ChatPanel({
 										aria-label="Send message"
 										title="Send message"
 										disabled={
-											connection.sending ||
 											(!hasDraft && !transcribing) ||
 											!model ||
 											!fileReady ||

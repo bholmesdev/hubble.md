@@ -106,6 +106,55 @@ it("keeps streamed text and tool activity in the owning tab and retains immutabl
 	expect(s.current()?.messages[0].file?.text).toBe("before");
 });
 
+it("interrupts the reply and sends one follow-up after the service releases it", async () => {
+	const s = await setup();
+	const first = s.sendChat(s.tabId, "model");
+	await vi.waitFor(() => expect(s.api.chatSend).toHaveBeenCalledOnce());
+	const id = s.api.chatSend.mock.calls[0][0].id;
+	s.updateTabChat(s.tabId, (chat) => ({
+		...chat,
+		draft: "Actually, summarize it",
+	}));
+	const next = s.sendChat(s.tabId, "model");
+	const duplicate = s.sendChat(s.tabId, "model");
+	expect(s.api.chatStop).toHaveBeenCalledExactlyOnceWith(id);
+	expect(s.current()?.messages.slice(-1)[0]?.status).toBe("stopped");
+	expect(s.api.chatSend).toHaveBeenCalledOnce();
+
+	const context = [
+		{
+			type: "function_call" as const,
+			name: "read_file",
+			call_id: "call",
+			arguments: "{}",
+		},
+		{ type: "function_call_output" as const, call_id: "call", output: "{}" },
+	];
+	s.finish({ status: "stopped", text: "Partial reply", context });
+	await first;
+	await vi.waitFor(() => expect(s.api.chatSend).toHaveBeenCalledTimes(2));
+	expect(s.api.chatSend.mock.calls[1][0].messages.slice(-2)).toMatchObject([
+		{ status: "stopped", context },
+		{ role: "user", text: "Actually, summarize it" },
+	]);
+	s.finish({ status: "complete", text: "Summary" });
+	await Promise.all([next, duplicate]);
+	expect(s.current()?.messages.slice(-1)[0]?.text).toBe("Summary");
+});
+
+it("keeps the follow-up draft when the user switches tabs during interruption", async () => {
+	const s = await setup();
+	const first = s.sendChat(s.tabId, "model");
+	await vi.waitFor(() => expect(s.api.chatSend).toHaveBeenCalledOnce());
+	s.updateTabChat(s.tabId, (chat) => ({ ...chat, draft: "Follow-up" }));
+	const next = s.sendChat(s.tabId, "model");
+	await s.openTabForPath("/notes/b.md");
+	s.finish({ status: "stopped", text: "" });
+	await Promise.all([first, next]);
+	expect(s.api.chatSend).toHaveBeenCalledOnce();
+	expect(s.current()?.draft).toBe("Follow-up");
+});
+
 it("preserves a revised draft when token counting completes after the user edits it", async () => {
 	const s = await setup();
 	let complete: (fits: boolean) => void = () => {};

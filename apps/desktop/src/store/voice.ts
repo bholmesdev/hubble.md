@@ -144,13 +144,7 @@ export function stopVoice() {
 }
 export function sendVoice(model: string) {
 	const current = voice.get();
-	if (
-		!current ||
-		!isRecording(current) ||
-		!active(current) ||
-		chatConnection.get().sending
-	)
-		return;
+	if (!current || !isRecording(current) || !active(current)) return;
 	sendAfterStop = { id: current.id, model };
 	stopVoice();
 }
