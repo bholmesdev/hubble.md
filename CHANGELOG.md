@@ -9,6 +9,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
+- You can now chat with your notes using your ChatGPT account. Ask the agent questions about what you're working on, and have it organize files throughout your workspace. [#355](https://github.com/bholmesdev/hubble.md/pull/355)
+
 ### Changed
 
 - Open files in your current tab even when another tab already shows them. [#350](https://github.com/bholmesdev/hubble.md/pull/350)
