@@ -44,8 +44,16 @@ jobs:
         run: pnpm check:effects
 
   test:
-    name: Tests
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests
+            script: test
+          - name: React Compiler audit
+            script: check:react-compiler
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -69,11 +77,8 @@ jobs:
       - name: Build packages
         run: pnpm --filter "./packages/**" --if-present build
 
-      - name: Audit React Compiler coverage
-        run: pnpm check:react-compiler
-
-      - name: Run tests
-        run: pnpm test
+      - name: Run ${{ matrix.name }}
+        run: pnpm ${{ matrix.script }}
 
   e2e:
     name: Desktop E2E
@@ -102,6 +107,8 @@ jobs:
         # Runners lack the setuid sandbox helper and a display.
         env:
           ELECTRON_DISABLE_SANDBOX: "1"
+          # Hidden Electron windows slow down UI tests on Linux.
+          HUBBLE_DESKTOP_BACKGROUND: "0"
           # Builds without it leave diagrams out, and the diagram test skips.
           VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
         run: xvfb-run --auto-servernum pnpm test:e2e
