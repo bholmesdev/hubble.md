@@ -23,12 +23,14 @@ vi.mock("electron", () => ({
 }));
 vi.mock("node:child_process", () => ({ spawn: mocks.spawn }));
 const resourcesPath = Object.getOwnPropertyDescriptor(process, "resourcesPath");
+const platform = Object.getOwnPropertyDescriptor(process, "platform");
 let client: Socket | undefined;
 afterEach(() => {
 	mocks.quit?.();
 	client?.destroy();
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
+	if (platform) Object.defineProperty(process, "platform", platform);
 	if (resourcesPath)
 		Object.defineProperty(process, "resourcesPath", resourcesPath);
 	else Reflect.deleteProperty(process, "resourcesPath");
@@ -49,6 +51,10 @@ it.each([
 	bundle,
 }) => {
 	vi.clearAllMocks();
+	Object.defineProperty(process, "platform", {
+		value: "darwin",
+		configurable: true,
+	});
 	Object.defineProperty(process, "resourcesPath", {
 		value: "/installed/Resources",
 		configurable: true,
@@ -76,7 +82,6 @@ it.each([
 		"main window",
 	);
 	expect(mocks.spawn).not.toHaveBeenCalled();
-	if (process.platform !== "darwin") return;
 	await start(event, id);
 	expect(mocks.spawn).toHaveBeenCalledWith(
 		"/usr/bin/open",

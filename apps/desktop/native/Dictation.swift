@@ -17,6 +17,8 @@ guard connected == 0 else { exit(1) }
 let channel = FileHandle(fileDescriptor: socketFD, closeOnDealloc: true)
 signal(SIGPIPE, SIG_IGN)
 var channelOpen = true
+// Stop must survive asynchronous handoff between recognition engines.
+var stopRequested = false
 // Audio stays in this process; only text and volume levels reach the parent.
 func emit(_ status: String, text: String? = nil, error: String? = nil, segments: [[String: Any]]? = nil, level: Float? = nil, session: Int? = nil, settled: Bool? = nil, range: [String: Double]? = nil) {
     guard channelOpen else { return }
@@ -351,22 +353,31 @@ func microphoneLevel(_ buffer: AVAudioPCMBuffer) -> Float {
 
 let legacy = Dictation()
 var dictation: any Recording = legacy
+func startLegacy() {
+    guard channelOpen, !stopRequested else { legacy.finish(nil); return }
+    dictation = legacy
+    legacy.start()
+}
 channel.readabilityHandler = { handle in
     let data = handle.availableData
     DispatchQueue.main.async {
-        if data.isEmpty { channelOpen = false; dictation.finish(nil) }
-        else { dictation.stop() }
+        if data.isEmpty {
+            channelOpen = false
+            dictation.finish(nil)
+            // The outgoing engine may already be marked finished during handoff.
+            exit(0)
+        } else {
+            stopRequested = true
+            dictation.stop()
+        }
     }
 }
 emit("starting")
 Task { @MainActor in
-    if #available(macOS 26.0, *), let modern = await ModernDictation.make(fallback: {
-        dictation = legacy
-        legacy.start()
-    }) {
-        guard !legacy.stopping else { return }
+    if #available(macOS 26.0, *), let modern = await ModernDictation.make(fallback: startLegacy) {
+        guard !stopRequested else { legacy.finish(nil); return }
         dictation = modern
         modern.start()
-    } else { legacy.start() }
+    } else { startLegacy() }
 }
 RunLoop.main.run()
