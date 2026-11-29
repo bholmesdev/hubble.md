@@ -146,6 +146,7 @@ import {
 import { attachToChat, chatSelection } from "./store/tabChat";
 import { tabsStore } from "./store/tabStore";
 import { showTabStripStore } from "./store/tabStripTransition";
+import { voice } from "./store/voice";
 import { isDarkTheme, subscribeTheme } from "./theme";
 
 // Forces editor refresh when underlying TipTap extensions change
@@ -1029,6 +1030,10 @@ function MarkdownEditor({
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
 }) {
 	const selection = useStoreValue(chatSelection);
+	const recording = useStoreValue(
+		voice,
+		(value) => value?.status === "listening",
+	);
 	const workspace = useStoreValue(workspaceStore);
 	const getPath = () => viewerStore.get().currentPath ?? path;
 	// External-only files stay out of autocomplete; explicit links still work.
@@ -1080,6 +1085,20 @@ function MarkdownEditor({
 				chatSelection.set(null);
 				if (!success) toast.error("This selection has changed or was removed.");
 			}}
+			onAutoAttach={
+				recording
+					? (attachment) => {
+							const current = voice.get();
+							if (
+								current?.status !== "listening" ||
+								current.tabId !== tabsStore.get().activeTabId ||
+								current.workspace !== workspace.workspacePath
+							)
+								return false;
+							return attachToChat(attachment, true);
+						}
+					: undefined
+			}
 			onAttach={(attachment) => {
 				void attachToChat(attachment);
 			}}

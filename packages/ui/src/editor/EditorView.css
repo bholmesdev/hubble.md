@@ -736,3 +736,26 @@
 		--hubble-attach-flash: 100%;
 	}
 }
+
+@media (prefers-reduced-motion: no-preference) {
+	.ProseMirror.hubble-selection-attached {
+		--hubble-selection-base: color-mix(
+			in oklab,
+			var(--selected) 70%,
+			transparent
+		);
+		animation: hubble-selection-attach 800ms ease-out;
+	}
+
+	.dark .ProseMirror.hubble-selection-attached {
+		--hubble-selection-base: color-mix(in oklab, #8a764b 88%, transparent);
+	}
+
+	.ProseMirror.hubble-selection-attached ::selection {
+		background: color-mix(
+			in oklab,
+			var(--brand-accent) var(--hubble-attach-flash),
+			var(--hubble-selection-base)
+		);
+	}
+}
