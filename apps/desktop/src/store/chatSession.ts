@@ -5,7 +5,11 @@ import { isEditableFile } from "../lib/filePath";
 import { isVirtualPath } from "../lib/newTabPage";
 import { rightSidebarOpen } from "../lib/sidebarMachine";
 import { sidebarsStore } from "../store/state";
-import { attempt, chatConnection } from "./chatConnection";
+import {
+	attempt,
+	chatConnection,
+	refreshChatConnection,
+} from "./chatConnection";
 import { handleChatFileRequest } from "./chatFiles";
 import { appStore, viewerStore, workspacePathStore } from "./state";
 import { EMPTY_CHAT, updateTabChat } from "./tabChat";
@@ -213,4 +217,11 @@ export async function sendChat(tabId: string, model: string) {
 			});
 	}
 	chatConnection.set({ ...chatConnection.get(), sending: false });
+	// Renewal can change account state during a send; refresh recovery controls
+	// only if this request still belongs to the same signed-in session.
+	if (
+		(!result.ok || result.value.status === "failed") &&
+		chatConnection.get().revision === request.revision
+	)
+		await refreshChatConnection();
 }

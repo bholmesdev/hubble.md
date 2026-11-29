@@ -1,4 +1,9 @@
-import type { ChatDelta, ChatRequest, ChatResult } from "@hubble.md/chat";
+import type {
+	ChatAccount,
+	ChatDelta,
+	ChatRequest,
+	ChatResult,
+} from "@hubble.md/chat";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ChatFileRequest } from "../desktopApi/chat";
 import { createDesktopApi, loadStoreActions } from "./testUtils";
@@ -16,6 +21,15 @@ async function setup() {
 	let finish: (value: ChatResult) => void = () => {};
 	const api = Object.assign(createDesktopApi(), {
 		chatCheckBudget: vi.fn(async () => true),
+		chatAccount: vi.fn(
+			async (): Promise<ChatAccount> => ({
+				connected: false,
+				sharing: false,
+				label: null,
+				expiresAt: null,
+			}),
+		),
+		chatModels: vi.fn(async () => []),
 		chatSend: vi.fn(
 			(_request: ChatRequest) =>
 				new Promise<ChatResult>((resolve) => {
@@ -157,4 +171,51 @@ it("keeps working when the panel collapses without switching its tab", async () 
 		text: "Done while collapsed.",
 		status: "complete",
 	});
+});
+
+it.each([
+	undefined,
+	"refresh-unavailable",
+] as const)("updates connection recovery after a send fails (%s)", async (issue) => {
+	const s = await setup();
+	s.api.chatAccount.mockResolvedValue({
+		connected: false,
+		sharing: false,
+		label: "user",
+		expiresAt: null,
+		...(issue ? { issue } : {}),
+	});
+	const pending = s.sendChat(s.tabId, "model");
+	await vi.waitFor(() => expect(s.api.chatSend).toHaveBeenCalledOnce());
+	s.finish({ status: "failed", text: "", error: "Please sign in again." });
+	await pending;
+	const { chatConnection } = await import("./chatConnection");
+	const { getChatConnectionState } = await import("./chatConnectionState");
+	expect(getChatConnectionState(chatConnection.get())).toMatchObject({
+		kind: issue ? "retry" : "signed-out",
+		ready: false,
+		primary: { action: issue ? "retry" : "sign-in" },
+	});
+});
+
+it("does not refresh a newer account after an old send fails", async () => {
+	const s = await setup();
+	const pending = s.sendChat(s.tabId, "model");
+	await vi.waitFor(() => expect(s.api.chatSend).toHaveBeenCalledOnce());
+	const { chatConnection } = await import("./chatConnection");
+	const account = {
+		connected: true,
+		sharing: true,
+		label: "new account",
+		expiresAt: Date.now() + 3600000,
+	};
+	chatConnection.set({
+		...chatConnection.get(),
+		revision: chatConnection.get().revision + 1,
+		account,
+	});
+	s.finish({ status: "failed", text: "", error: "Old session expired." });
+	await pending;
+	expect(s.api.chatAccount).not.toHaveBeenCalled();
+	expect(chatConnection.get().account).toBe(account);
 });
