@@ -1,6 +1,4 @@
-import { useSubscription as useObservableSubscription } from "observable-hooks";
-import { useCallback, useMemo } from "react";
-import { EMPTY, Observable } from "rxjs";
+import { useEffect, useEffectEvent } from "react";
 
 type Target =
 	| EventTarget
@@ -32,58 +30,29 @@ export function useEventListener<Name extends string>(
 	handle: (event: BrowserEvent<Name>) => void,
 	{ capture = false, passive }: ListenOptions = {},
 ) {
-	const subscribe = useCallback(
-		(listener: (event: BrowserEvent<Name>) => void) => {
-			const source =
-				target === "window"
-					? window
-					: target === "document"
-						? document
-						: target && "current" in target
-							? target.current
-							: target;
-			return source
-				? listen(source, name, listener, { capture, passive })
-				: noop;
-		},
-		[target, name, capture, passive],
-	);
-	useSubscription(subscribe, handle);
+	const onEvent = useEffectEvent(handle);
+	useEffect(() => {
+		if (!target) return;
+		const source =
+			target === "window"
+				? window
+				: target === "document"
+					? document
+					: "current" in target
+						? target.current
+						: target;
+		if (!source) return;
+		return listen(source, name, (event) => onEvent(event), {
+			capture,
+			passive,
+		});
+	}, [target, name, capture, passive]);
 }
-
-type Delivery<Args, Result> = {
-	args: Args;
-	reply?: { value: Result } | { error: unknown };
-};
-
-function noop() {}
 
 export function useSubscription<Args extends unknown[], Result = void>(
 	subscribe: ((listener: (...args: Args) => Result) => () => void) | null,
 	handle: (...args: Args) => Result,
 ) {
-	const events = useMemo(
-		() =>
-			subscribe
-				? new Observable<Delivery<Args, Result>>((observer) =>
-						subscribe((...args) => {
-							const delivery: Delivery<Args, Result> = { args };
-							observer.next(delivery);
-							if (delivery.reply && "error" in delivery.reply)
-								throw delivery.reply.error;
-							return delivery.reply?.value as Result;
-						}),
-					)
-				: EMPTY,
-		[subscribe],
-	);
-
-	useObservableSubscription(events, (delivery) => {
-		// Some sources use the listener's return value or handle thrown errors.
-		try {
-			delivery.reply = { value: handle(...delivery.args) };
-		} catch (error) {
-			delivery.reply = { error };
-		}
-	});
+	const onValue = useEffectEvent(handle);
+	useEffect(() => subscribe?.((...args) => onValue(...args)), [subscribe]);
 }
