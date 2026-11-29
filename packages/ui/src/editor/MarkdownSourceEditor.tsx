@@ -1,19 +1,12 @@
-import { resetEditorHistory } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
 import Document from "@tiptap/extension-document";
-import { EditorContent, type JSONContent, useEditor } from "@tiptap/react";
+import { EditorContent, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useLayoutEffect, useRef } from "react";
 import { HubbleCodeBlock } from "./CodeBlockExtension";
-import {
-	flushPendingSave,
-	type PendingSave,
-	schedulePendingSave,
-} from "./pendingSave";
 import { replaceEditorContent } from "./replaceEditorContent";
+import { useEditorDocument } from "./useEditorDocument";
 import "./EditorView.css";
 
-const DEFAULT_SAVE_DEBOUNCE_MS = 120;
 const SourceDocument = Document.extend({ content: "codeBlock" });
 
 export type MarkdownSourceEditorProps = {
@@ -40,34 +33,17 @@ export function MarkdownSourceEditor({
 	autoFocus = true,
 	preserveHistoryOnUpdate = false,
 	undoableUpdate,
-	saveDebounceMs = DEFAULT_SAVE_DEBOUNCE_MS,
+	saveDebounceMs,
 	onLocalChange,
 	onSave,
 	onScrollContainerChange,
 }: MarkdownSourceEditorProps) {
-	const pathRef = useRef(path);
-	const updateRef = useRef(undoableUpdate);
-	const latestMarkdownRef = useRef(initialMarkdown);
-	const pendingSaveRef = useRef<PendingSave | null>(null);
-	useLayoutEffect(() => {
-		pathRef.current = path;
-	}, [path]);
-
 	const setEditorViewport = (node: HTMLDivElement | null) => {
 		onScrollContainerChange?.(node);
 	};
 
-	const scheduleSave = () => {
-		schedulePendingSave({
-			delay: saveDebounceMs,
-			markdown: latestMarkdownRef.current,
-			path: pathRef.current,
-			ref: pendingSaveRef,
-			save: onSave,
-		});
-	};
-
-	const editor = useEditor({
+	const { editor, attachDocument } = useEditorDocument({
+		autofocus: autoFocus ? "end" : false,
 		textDirection: "ltr",
 		extensions: [
 			SourceDocument,
@@ -75,12 +51,6 @@ export function MarkdownSourceEditor({
 			HubbleCodeBlock.configure({ defaultLanguage: sourceLanguage }),
 		],
 		content: sourceDocFromMarkdown(initialMarkdown, sourceLanguage),
-		onUpdate: ({ editor: current }) => {
-			const markdown = markdownFromSourceDoc(current);
-			latestMarkdownRef.current = markdown;
-			onLocalChange(pathRef.current, markdown);
-			scheduleSave();
-		},
 		editorProps: {
 			attributes: {
 				"data-editor-input": "",
@@ -94,52 +64,31 @@ export function MarkdownSourceEditor({
 								: "Code editor",
 			},
 		},
+		document: {
+			path,
+			documentId,
+			text: initialMarkdown,
+			undoableUpdate,
+			onLocalChange,
+			onSave,
+			saveDebounceMs,
+			readUpdate: ({ editor }) => markdownFromSourceDoc(editor),
+			applyUpdate: (editor, markdown, undoable) => {
+				replaceEditorContent(
+					editor,
+					sourceDocFromMarkdown(markdown, sourceLanguage),
+					undoable,
+					preserveHistoryOnUpdate,
+				);
+				return markdown;
+			},
+		},
 	});
-
-	useEffect(() => {
-		if (!editor || !autoFocus) return;
-		editor.commands.focus("end");
-	}, [editor, autoFocus]);
-
-	useEffect(() => {
-		if (!editor) return;
-		const undoable = Boolean(
-			undoableUpdate && updateRef.current !== undoableUpdate,
-		);
-		updateRef.current = undoableUpdate;
-		if (initialMarkdown === latestMarkdownRef.current) return;
-		latestMarkdownRef.current = initialMarkdown;
-		replaceEditorContent(
-			editor,
-			sourceDocFromMarkdown(initialMarkdown, sourceLanguage),
-			undoable,
-			preserveHistoryOnUpdate,
-		);
-	}, [
-		editor,
-		initialMarkdown,
-		preserveHistoryOnUpdate,
-		sourceLanguage,
-		undoableUpdate,
-	]);
-
-	useEffect(() => {
-		void documentId;
-		if (!editor) return;
-		resetEditorHistory(editor);
-	}, [editor, documentId]);
-
-	useEffect(() => {
-		// Flush the pending edit before the next document takes over.
-		void documentId;
-		return () => {
-			flushPendingSave(pendingSaveRef);
-		};
-	}, [documentId]);
 
 	return (
 		<div
 			className="relative flex h-full min-h-0 flex-col"
+			ref={attachDocument}
 			data-hubble-editor
 			data-hubble-source-editor
 		>

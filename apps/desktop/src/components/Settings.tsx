@@ -12,7 +12,6 @@ import {
 	type ReactNode,
 	type Ref,
 	type RefObject,
-	useEffect,
 	useRef,
 	useState,
 } from "react";
@@ -78,7 +77,6 @@ export function Settings({
 }) {
 	const [page, setPage] = useState<SettingsPage>("general");
 	const [handledRequestId, setHandledRequestId] = useState<number | null>(null);
-	const activeTabRef = useRef<HTMLButtonElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const [previousOpen, setPreviousOpen] = useState(open);
 	const [previousTarget, setPreviousTarget] = useState<
@@ -89,11 +87,11 @@ export function Settings({
 		setPreviousTarget(target);
 		if (open && target) setPage(target.page);
 	}
-	useEffect(() => {
-		if (!open || target?.shortcutId) return;
-		const timeout = window.setTimeout(() => activeTabRef.current?.focus());
+	const focusActiveTab = (button: HTMLButtonElement | null) => {
+		if (!button || !open || target?.shortcutId) return;
+		const timeout = window.setTimeout(() => button.focus());
 		return () => window.clearTimeout(timeout);
-	}, [open, target]);
+	};
 
 	return (
 		<SettingsDialog
@@ -110,21 +108,21 @@ export function Settings({
 				>
 					<NavButton
 						active={page === "general"}
-						buttonRef={page === "general" ? activeTabRef : undefined}
+						buttonRef={page === "general" ? focusActiveTab : undefined}
 						onClick={() => setPage("general")}
 					>
 						General
 					</NavButton>
 					<NavButton
 						active={page === "agents"}
-						buttonRef={page === "agents" ? activeTabRef : undefined}
+						buttonRef={page === "agents" ? focusActiveTab : undefined}
 						onClick={() => setPage("agents")}
 					>
 						Agents
 					</NavButton>
 					<NavButton
 						active={page === "shortcuts"}
-						buttonRef={page === "shortcuts" ? activeTabRef : undefined}
+						buttonRef={page === "shortcuts" ? focusActiveTab : undefined}
 						onClick={() => setPage("shortcuts")}
 					>
 						Shortcuts
@@ -372,6 +370,7 @@ function CommandRow({
 
 	return (
 		<div
+			ref={state.revealId === command.id ? state.attachRevealRow : undefined}
 			id={shortcutRowId(command.id)}
 			tabIndex={-1}
 			className="grid grid-cols-[minmax(0,1fr)_10rem] gap-4 px-3 py-2.5 outline-none"
@@ -487,19 +486,17 @@ function useShortcutState(
 		}
 	}
 
-	useEffect(() => {
-		if (!revealId) return;
+	const attachRevealRow = (row: HTMLDivElement | null) => {
+		if (!row || !revealId) return;
 		let focusFrame = 0;
 		const frame = requestAnimationFrame(() => {
-			const row = document.getElementById(shortcutRowId(revealId));
-			if (!row) return;
 			row.scrollIntoView({
 				behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
 					? "auto"
 					: "smooth",
 				block: "center",
 			});
-			// The dialog may set its own focus after this frame.
+			// The dialog can set its initial focus on the first frame.
 			focusFrame = requestAnimationFrame(() => {
 				if (!row.isConnected) return;
 				row.focus({ preventScroll: true });
@@ -514,7 +511,7 @@ function useShortcutState(
 			cancelAnimationFrame(frame);
 			cancelAnimationFrame(focusFrame);
 		};
-	}, [revealId, revealTarget, onRequestHandled]);
+	};
 
 	useEventListener(
 		!recordingId ? null : "window",
@@ -570,6 +567,8 @@ function useShortcutState(
 		setErrors((current) => ({ ...current, [id]: undefined }));
 
 	return {
+		attachRevealRow,
+		revealId,
 		bindings,
 		clear: (id: CommandId) => {
 			setShortcutBinding(id, null);

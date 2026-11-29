@@ -3,13 +3,7 @@ import { useCommandBindings } from "@hubble.md/commands/react";
 import { useEventListener, useSubscription } from "@hubble.md/core/events";
 import type { Editor } from "@tiptap/core";
 import { Command } from "cmdk";
-import {
-	type ComponentType,
-	type RefObject,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ComponentType, type RefObject, useRef, useState } from "react";
 import MingcuteBorderHorizontalLine from "~icons/mingcute/border-horizontal-line";
 import MingcuteHeading1Line from "~icons/mingcute/heading-1-line";
 import MingcuteHeading2Line from "~icons/mingcute/heading-2-line";
@@ -23,7 +17,7 @@ import MingcuteTable2Line from "~icons/mingcute/table-2-line";
 import MingcuteTextLine from "~icons/mingcute/text-line";
 import { formatCommandShortcut } from "../lib/shortcut";
 import { cn } from "../lib/utils";
-import { useCommandMenuPosition } from "./commandMenuPosition";
+import { mountCommandMenu } from "./commandMenuPosition";
 import {
 	applySlashCommand,
 	findSlashToken,
@@ -207,19 +201,16 @@ export function SlashCommandMenu({
 	});
 	useEventListener(editor ? "window" : null, "resize", update);
 
-	useCommandMenuPosition({
-		editor,
-		floatingRef: menuRef,
-		pos: token?.from ?? null,
-		setPosition,
-		viewportRef,
-	});
-
-	useEffect(() => {
-		menuRef.current
-			?.querySelector(`[cmdk-item][data-value="${activeKind}"]`)
-			?.scrollIntoView({ block: "nearest" });
-	}, [activeKind]);
+	const anchor = token?.from ?? null;
+	const attachMenu = (menu: HTMLDivElement | null) =>
+		mountCommandMenu({
+			editor,
+			menu,
+			menuRef,
+			pos: anchor,
+			setPosition,
+			viewportRef,
+		});
 
 	useEventListener(
 		!editor ? null : editor?.view.dom,
@@ -268,7 +259,7 @@ export function SlashCommandMenu({
 
 	return (
 		<div
-			ref={menuRef}
+			ref={attachMenu}
 			className="absolute z-4 w-[250px] max-h-[var(--command-menu-height)] max-w-[calc(100%-1rem)] overflow-hidden rounded-[var(--radius-popover)] border border-border bg-popover text-popover-foreground shadow-overlay"
 			style={{
 				insetInlineStart: `${position?.x ?? 0}px`,
@@ -301,6 +292,11 @@ export function SlashCommandMenu({
 						return (
 							<Command.Item
 								key={command.kind}
+								ref={
+									command.kind === activeKind
+										? revealSelectedCommand
+										: undefined
+								}
 								value={command.kind}
 								keywords={[
 									command.title,
@@ -338,6 +334,10 @@ export function SlashCommandMenu({
 			</Command>
 		</div>
 	);
+}
+
+function revealSelectedCommand(item: HTMLDivElement | null) {
+	item?.scrollIntoView({ block: "nearest" });
 }
 
 function matchesCommand(command: SlashCommand, query: string) {

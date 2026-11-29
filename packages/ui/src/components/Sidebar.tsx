@@ -19,11 +19,8 @@ import { matchesCommandShortcut } from "@hubble.md/commands/react";
 import { useEventListener } from "@hubble.md/core/events";
 import {
 	type CSSProperties,
-	forwardRef,
 	type KeyboardEvent as ReactKeyboardEvent,
 	type ReactNode,
-	useEffect,
-	useLayoutEffect,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -495,7 +492,18 @@ export function Sidebar({
 	onMoveItem?: (input: SidebarMoveItemInput) => Promise<void> | void;
 }) {
 	const navRef = useRef<HTMLDivElement>(null);
+	const dragExpansion = useRef<{
+		folderId: string;
+		nav: HTMLDivElement;
+		timer: number;
+	} | null>(null);
+	const focusedRowElement = useRef<HTMLElement | null>(null);
 	const renameInputRef = useRef<HTMLInputElement | null>(null);
+	const attachRenameInput = (input: HTMLInputElement | null) => {
+		renameInputRef.current = input;
+		input?.focus();
+		input?.select();
+	};
 	const [openActionsPath, setOpenActionsPath] = useState<string | null>(null);
 	const [renamingItem, setRenamingItem] = useState<RenameItem | null>(null);
 	const [renameDraft, setRenameDraft] = useState("");
@@ -521,24 +529,21 @@ export function Sidebar({
 	const list = children ? "children" : "tree";
 	const uncompactFolderId =
 		deleteOnCancel?.kind === "folder" ? deleteOnCancel.path : null;
-	const { collapseFolder, expandFolder, rows, toggleFolder } = useSidebarTree({
-		files,
-		folders,
-		getDisplayPath,
-		highlightPath,
-		sortMode,
-		storageScope,
-		uncompactFolderId,
-	});
+	const { collapseFolder, expandFolder, persistExpansion, rows, toggleFolder } =
+		useSidebarTree({
+			files,
+			folders,
+			getDisplayPath,
+			highlightPath,
+			sortMode,
+			storageScope,
+			uncompactFolderId,
+		});
 	const [selection, setSelection] = useState<SidebarSelectionState>({
 		selectedKeys: new Set(),
 		anchorKey: null,
 	});
 	const selectedKeys = selection.selectedKeys;
-	const selectionCountRef = useRef(selectedKeys.size);
-	useLayoutEffect(() => {
-		selectionCountRef.current = selectedKeys.size;
-	}, [selectedKeys.size]);
 	const sensors = useSensors(
 		useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
 	);
@@ -667,10 +672,6 @@ export function Sidebar({
 		(row) => row.kind === "file" && row.file.path === highlightPath,
 	);
 	const activeItem = activeIndex >= 0 ? rows[activeIndex] : null;
-	const activeItemRef = useRef(activeItem);
-	useLayoutEffect(() => {
-		activeItemRef.current = activeItem;
-	}, [activeItem]);
 	const { focusedIndex, focusItem, onKeyDown, setFocusKey } =
 		useSidebarKeyboardNav({
 			items: rows,
@@ -678,7 +679,6 @@ export function Sidebar({
 			onEnter: enterRowEdit,
 			onExpand: expandRow,
 			onCollapse: collapseRow,
-			navRef,
 			activeIndex,
 			getItemKey: sidebarRowKey,
 			// Arrow keys leave multi-select mode.
@@ -744,11 +744,26 @@ export function Sidebar({
 		}
 		onKeyDown(event);
 	};
-	useEffect(() => {
-		onFocusedItemChange?.(
-			sidebarFocusTarget({ rows, focusedIndex, selectedKeys }),
-		);
-	}, [focusedIndex, onFocusedItemChange, rows, selectedKeys]);
+	const focusTarget = sidebarFocusTarget({ rows, focusedIndex, selectedKeys });
+	const focusTargetKey =
+		focusTarget?.kind === "file"
+			? `file:${focusTarget.path}`
+			: focusTarget?.kind === "folder"
+				? `folder:${focusTarget.folderId}`
+				: null;
+	const connectFocusTarget = (node: HTMLElement) => {
+		if (!onFocusedItemChange) return;
+		focusedRowElement.current = node;
+		onFocusedItemChange(focusTarget);
+		return () => {
+			if (focusedRowElement.current !== node) return;
+			focusedRowElement.current = null;
+			// A different focused row may attach in this same commit.
+			queueMicrotask(() => {
+				if (!focusedRowElement.current) onFocusedItemChange(null);
+			});
+		};
+	};
 
 	if (pendingFocusDisplayPath) {
 		const row = rows.find(
@@ -786,7 +801,7 @@ export function Sidebar({
 	// too, however the file was opened. Returning to the editor also snaps a
 	// selection that keyboard navigation moved back to the open file.
 	const selectOpenFile = () => {
-		focusItem(selectionCountRef.current > 1 ? null : activeItemRef.current);
+		focusItem(selectedKeys.size > 1 ? null : activeItem);
 		setSelection((current) => snapSidebarSelection(current, highlightPath));
 	};
 
@@ -804,14 +819,38 @@ export function Sidebar({
 		setPreviousList(list);
 		setScrolledList(null);
 	}
-	useEffect(() => {
-		if (list !== "tree") return;
-		const nav = navRef.current;
+	const [cancelDragExpansion] = useState(() => () => {
+		const pending = dragExpansion.current;
+		if (pending) window.clearTimeout(pending.timer);
+		dragExpansion.current = null;
+	});
+
+	const [attachNavigation] = useState(() => (nav: HTMLDivElement | null) => {
+		navRef.current = nav;
+		if (!nav) return;
 		nav
-			?.querySelector('[aria-current="page"]')
+			.querySelector('[aria-current="page"]')
 			?.scrollIntoView({ block: "nearest" });
-		if (nav && nav.scrollTop > 0) setScrolledList("tree");
-	}, [list]);
+		if (nav.scrollTop > 0) setScrolledList("tree");
+
+		const update = () => setShowFooterBorder(shouldShowFooterDivider(nav));
+		update();
+		const observer = new MutationObserver(update);
+		observer.observe(nav, { childList: true, subtree: true });
+		return () => {
+			observer.disconnect();
+			if (navRef.current === nav) navRef.current = null;
+			const pending = dragExpansion.current;
+			if (pending?.nav === nav) {
+				// The drag library can reattach its ref while the tree stays mounted.
+				queueMicrotask(() => {
+					if (!nav.isConnected && dragExpansion.current === pending) {
+						cancelDragExpansion();
+					}
+				});
+			}
+		};
+	});
 
 	const handleDragStart = (event: DragStartEvent) => {
 		const data = event.active.data.current as DragItemData | undefined;
@@ -822,10 +861,14 @@ export function Sidebar({
 				: new Set(),
 		);
 	};
-	const handleDragEnd = (event: DragEndEvent) => {
+	const endDrag = () => {
+		cancelDragExpansion();
 		setActiveDragLabel(null);
 		setActiveDragKeys(new Set());
 		setDropTarget(null);
+	};
+	const handleDragEnd = (event: DragEndEvent) => {
+		endDrag();
 		if (!onMoveItem || !event.over) return;
 		const item = event.active.data.current as DragItemData | undefined;
 		const target = event.over.data.current as DropTargetData | undefined;
@@ -847,35 +890,33 @@ export function Sidebar({
 	};
 	const handleDragOver = (event: DragOverEvent) => {
 		const target = event.over?.data.current as DropTargetData | undefined;
-		setDropTarget(
-			event.over
-				? { id: String(event.over.id), folderId: target?.folderId ?? null }
-				: null,
-		);
-	};
-
-	useEffect(() => {
-		if (!activeDragLabel || !dropTarget?.folderId) return;
+		const folderId = target?.folderId ?? null;
+		setDropTarget(event.over ? { id: String(event.over.id), folderId } : null);
+		if (dragExpansion.current?.folderId === folderId) return;
+		cancelDragExpansion();
+		if (!folderId) return;
 		const targetRow = rows.find(
-			(row): row is Extract<SidebarRow, { kind: "folder" }> =>
+			(row) =>
 				row.kind === "folder" &&
 				!row.expanded &&
-				(row.id === dropTarget.folderId ||
-					row.segments.some((segment) => segment.id === dropTarget.folderId)),
+				(row.id === folderId ||
+					row.segments.some((segment) => segment.id === folderId)),
 		);
-		if (!targetRow) return;
+		const nav = navRef.current;
+		if (targetRow?.kind !== "folder" || !nav) return;
 		// Let users hover a collapsed folder while dragging to reveal nested targets.
 		const timer = window.setTimeout(() => {
-			expandFolder(targetRow.id);
+			dragExpansion.current = null;
+			if (!nav.isConnected) return;
+			const row = nav.querySelector(
+				`[data-sidebar-folder="${CSS.escape(targetRow.id)}"]`,
+			);
+			if (row?.getAttribute("aria-expanded") === "false") {
+				expandFolder(targetRow.id);
+			}
 		}, DRAG_EXPAND_DELAY_MS);
-		return () => window.clearTimeout(timer);
-	}, [activeDragLabel, dropTarget, expandFolder, rows]);
-
-	useEffect(() => {
-		if (!renamingItem) return;
-		renameInputRef.current?.focus();
-		renameInputRef.current?.select();
-	}, [renamingItem]);
+		dragExpansion.current = { folderId, nav, timer };
+	};
 
 	const updateFooterBorder = () => {
 		const navEl = navRef.current;
@@ -883,24 +924,6 @@ export function Sidebar({
 	};
 	useEventListener(navRef, "scroll", updateFooterBorder, { passive: true });
 	useEventListener("window", "resize", updateFooterBorder);
-
-	useEffect(() => {
-		const navEl = navRef.current;
-		if (!navEl) {
-			setShowFooterBorder(false);
-			return;
-		}
-		const update = () => {
-			setShowFooterBorder(shouldShowFooterDivider(navEl));
-		};
-		update();
-		const observer = new MutationObserver(() => update());
-		observer.observe(navEl, {
-			childList: true,
-			subtree: true,
-		});
-		return () => observer.disconnect();
-	}, []);
 
 	const resetRename = () => {
 		setRenamingItem(null);
@@ -976,19 +999,16 @@ export function Sidebar({
 
 	const tree = (
 		<DndContext
+			key={storageScope}
 			collisionDetection={segmentFirstCollision}
 			sensors={sensors}
 			onDragStart={handleDragStart}
 			onDragOver={handleDragOver}
 			onDragEnd={handleDragEnd}
-			onDragCancel={() => {
-				setActiveDragLabel(null);
-				setActiveDragKeys(new Set());
-				setDropTarget(null);
-			}}
+			onDragCancel={endDrag}
 		>
 			<DroppableSidebarNav
-				ref={navRef}
+				onAttach={attachNavigation}
 				active={isRootDropTarget(dropTarget)}
 				enabled={Boolean(onMoveItem)}
 				onBlur={(event) => {
@@ -1068,11 +1088,19 @@ export function Sidebar({
 							enabled={Boolean(onMoveItem) && !isRenaming}
 							row={row}
 							getDisplayPath={getDisplayPath}
+							focusIndex={isFocused ? index : null}
+							connectFocusTarget={
+								rowKey === focusTargetKey ? connectFocusTarget : undefined
+							}
+							persistReveal={isOpen ? persistExpansion : undefined}
 						>
 							{({ attributes, isDragging, listeners, setNodeRef }) => (
 								<div
 									ref={setNodeRef}
 									role="treeitem"
+									data-sidebar-folder={
+										row.kind === "folder" ? row.id : undefined
+									}
 									tabIndex={-1}
 									data-sidebar-index={index}
 									aria-expanded={
@@ -1156,7 +1184,7 @@ export function Sidebar({
 										>
 											{chevron}
 											<FileRenameInput
-												ref={renameInputRef}
+												ref={attachRenameInput}
 												value={renameDraft}
 												error={renameError}
 												onChange={(value) => {
@@ -1490,11 +1518,17 @@ type DragRenderProps = ReturnType<typeof useDraggable> & {
 
 function DraggableSidebarRow({
 	children,
+	connectFocusTarget,
+	focusIndex,
+	persistReveal,
 	enabled,
 	getDisplayPath,
 	row,
 }: {
 	children: (props: DragRenderProps) => ReactNode;
+	connectFocusTarget?: (node: HTMLElement) => (() => void) | undefined;
+	focusIndex: number | null;
+	persistReveal?: () => void;
 	enabled: boolean;
 	getDisplayPath: (path: string) => string;
 	row: Extract<SidebarRow, { kind: "file" | "folder" }>;
@@ -1509,22 +1543,38 @@ function DraggableSidebarRow({
 		data,
 		disabled: !enabled,
 	});
-	return children(draggable);
+	const { setNodeRef } = draggable;
+	const attachRow = (node: HTMLElement | null) => {
+		setNodeRef(node);
+		if (!node) return;
+		if (focusIndex !== null) node.scrollIntoView({ block: "nearest" });
+		persistReveal?.();
+		const disconnect = connectFocusTarget?.(node);
+		if (disconnect) {
+			return () => {
+				disconnect();
+				setNodeRef(null);
+			};
+		}
+	};
+	return children({ ...draggable, setNodeRef: attachRow });
 }
 
-const DroppableSidebarNav = forwardRef<
-	HTMLDivElement,
-	{
-		active: boolean;
-		children: ReactNode;
-		enabled: boolean;
-		onBlur: (event: React.FocusEvent<HTMLDivElement>) => void;
-		onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
-	}
->(function DroppableSidebarNav(
-	{ active, children, enabled, onBlur, onKeyDown },
-	ref,
-) {
+function DroppableSidebarNav({
+	active,
+	children,
+	enabled,
+	onAttach,
+	onBlur,
+	onKeyDown,
+}: {
+	active: boolean;
+	children: ReactNode;
+	enabled: boolean;
+	onAttach: (node: HTMLDivElement | null) => (() => void) | undefined;
+	onBlur: (event: React.FocusEvent<HTMLDivElement>) => void;
+	onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+}) {
 	const { setNodeRef } = useDroppable({
 		id: "sidebar-drop:root",
 		data: { folderId: null } satisfies DropTargetData,
@@ -1532,8 +1582,13 @@ const DroppableSidebarNav = forwardRef<
 	});
 	const setRefs = (node: HTMLDivElement | null) => {
 		setNodeRef(node);
-		if (typeof ref === "function") ref(node);
-		else if (ref) ref.current = node;
+		const cleanup = onAttach(node);
+		if (cleanup) {
+			return () => {
+				cleanup();
+				setNodeRef(null);
+			};
+		}
 	};
 	return (
 		<div
@@ -1552,7 +1607,7 @@ const DroppableSidebarNav = forwardRef<
 			{children}
 		</div>
 	);
-});
+}
 
 function DroppableRowButton({
 	children,
@@ -1861,18 +1916,6 @@ export function SidebarFrame({
 		width.get,
 	);
 
-	// Collapse can remove the handle before pointer-up commits the resize.
-	useEffect(() => () => width.commit(), [width]);
-
-	// Sibling title-bar controls use this CSS seam; layout decisions read the workspace model.
-	useEffect(() => {
-		const root = document.documentElement;
-		root.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
-		return () => {
-			root.style.removeProperty("--sidebar-width");
-		};
-	}, [sidebarWidth]);
-
 	return (
 		<ResizableSidebar
 			side="left"
@@ -1887,6 +1930,9 @@ export function SidebarFrame({
 			className="bg-sidebar"
 			style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
 		>
+			<style
+				ref={(element) => (element ? width.commit : undefined)}
+			>{`:root { --sidebar-width: ${sidebarWidth}px; }`}</style>
 			{children}
 		</ResizableSidebar>
 	);

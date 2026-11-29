@@ -1,5 +1,8 @@
+import { withImageUploads } from "@hubble.md/editor";
 import Image from "@tiptap/extension-image";
 import { ReactNodeViewRenderer } from "@tiptap/react";
+import { toast } from "sonner";
+import { persistPastedImage } from "./handleImagePaste";
 import { ImageNodeView } from "./ImageNodeView";
 export function createImageExtension(getFilePath: () => string) {
 	return Image.extend({
@@ -30,9 +33,21 @@ export function createImageExtension(getFilePath: () => string) {
 			};
 		},
 		addNodeView() {
-			return ReactNodeViewRenderer((props) => (
-				<ImageNodeView {...props} filePath={getFilePath()} />
-			));
+			return withImageUploads(
+				ReactNodeViewRenderer((props) => (
+					<ImageNodeView {...props} filePath={getFilePath()} />
+				)),
+				{
+					getPath: getFilePath,
+					upload: (filePath, imageFile) =>
+						persistPastedImage({ filePath, imageFile }),
+					onError(error) {
+						const description =
+							error instanceof Error ? error.message : String(error);
+						toast.error("Failed to paste image", { description });
+					},
+				},
+			);
 		},
 	}).configure({
 		inline: false,

@@ -3,7 +3,7 @@
 // The grid pattern is here for its keyboard model (one tab stop, arrows inside),
 // and table markup would fight every bit of the layout to get there.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import MingcuteCheckCircleFill from "~icons/mingcute/check-circle-fill";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
 import MingcuteCopy2Line from "~icons/mingcute/copy-2-line";
@@ -53,14 +53,6 @@ export function ReviewCommentList({
 	// Resolving drops the row out from under the caret on the Unresolved tab.
 	const row = Math.min(cell.row, Math.max(0, threads.length - 1));
 
-	useEffect(() => {
-		if (!navigating || threads.length === 0) return;
-		const target = listRef.current?.querySelector<HTMLElement>(
-			`[data-row="${row}"][data-col="${cell.col}"]`,
-		);
-		if (target && target !== document.activeElement) target.focus();
-	}, [cell.col, threads.length, navigating, row]);
-
 	const onKeyDown = (event: React.KeyboardEvent) => {
 		const last = threads.length - 1;
 		const col = cell.col;
@@ -100,7 +92,7 @@ export function ReviewCommentList({
 			}}
 			onBlur={(event) => {
 				// A null relatedTarget means the focused row was just removed; stay
-				// navigating so the effect can put focus back.
+				// navigating so the next active cell can take focus.
 				const next = event.relatedTarget as Node | null;
 				if (next && !listRef.current?.contains(next)) setNavigating(false);
 			}}
@@ -112,6 +104,7 @@ export function ReviewCommentList({
 					thread={thread}
 					index={index}
 					focusedCol={index === row ? cell.col : null}
+					restoreFocus={navigating}
 					onCommand={onCommand}
 					onMessage={onMessage}
 				/>
@@ -120,11 +113,16 @@ export function ReviewCommentList({
 	);
 }
 
+function focusCell(cell: HTMLElement | null) {
+	if (cell && cell !== document.activeElement) cell.focus();
+}
+
 function Row({
 	filePath,
 	thread,
 	index,
 	focusedCol,
+	restoreFocus,
 	onCommand,
 	onMessage,
 }: {
@@ -133,6 +131,7 @@ function Row({
 	index: number;
 	/** Which column holds the single tab stop, when this is the active row. */
 	focusedCol: number | null;
+	restoreFocus: boolean;
 	onCommand: (kind: ReviewThreadCommand["kind"], id: string) => void;
 	onMessage?: (message: string, type: "success" | "error") => void;
 }) {
@@ -142,6 +141,7 @@ function Row({
 		"data-row": index,
 		"data-col": col,
 		tabIndex: focusedCol === col ? 0 : -1,
+		ref: restoreFocus && focusedCol === col ? focusCell : undefined,
 	});
 
 	const action = (col: number) => ({

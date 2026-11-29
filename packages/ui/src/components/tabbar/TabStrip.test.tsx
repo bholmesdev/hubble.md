@@ -93,6 +93,37 @@ describe("TabStrip", () => {
 		expect(strip?.hasAttribute("aria-hidden")).toBe(false);
 	});
 
+	it("cancels the tab animation on reversal and when the strip goes away", () => {
+		const resize = mockResize(96);
+		const target = document.createElement("button");
+		const cancelled = vi.fn();
+		const animate = vi.fn(() => ({ cancel: () => cancelled() }) as Animation);
+		target.animate = animate;
+		renderStrip({
+			onCollapsedChange: vi.fn(),
+			collapseTargetRef: { current: target },
+		});
+		for (const tab of document.querySelectorAll<HTMLElement>(
+			"[data-tab-item]",
+		)) {
+			tab.animate = animate;
+		}
+
+		resize(95);
+		expect(animate).toHaveBeenCalledTimes(2);
+		expect(cancelled).not.toHaveBeenCalled();
+
+		resize(95);
+		expect(animate).toHaveBeenCalledTimes(2);
+
+		resize(96);
+		expect(cancelled).toHaveBeenCalledTimes(2);
+		expect(animate).toHaveBeenCalledTimes(4);
+
+		act(() => roots.pop()?.unmount());
+		expect(cancelled).toHaveBeenCalledTimes(4);
+	});
+
 	it("remeasures after tabs close and resets when the last tab closes", () => {
 		const { observe } = mockResize(80);
 		const onCollapsedChange = vi.fn();
@@ -271,8 +302,10 @@ describe("TabStrip", () => {
 			throw new Error("Missing rename field");
 		}
 		expect(input.value).toBe("plan");
+		expect(document.activeElement).toBe(input);
+		expect(input.selectionStart).toBe(0);
+		expect(input.selectionEnd).toBe(input.value.length);
 		act(() => {
-			input.focus();
 			Object.getOwnPropertyDescriptor(
 				HTMLInputElement.prototype,
 				"value",
