@@ -219,3 +219,27 @@ it("does not refresh a newer account after an old send fails", async () => {
 	expect(s.api.chatAccount).not.toHaveBeenCalled();
 	expect(chatConnection.get().account).toBe(account);
 });
+
+it("sends immutable attachment snapshots and clears only the sent draft", async () => {
+	const s = await setup();
+	const { updateTabChat, attachToChat } = await import("./tabChat");
+	attachToChat({
+		kind: "selection",
+		path: "/notes/a.md",
+		text: "Original quote",
+		source: { from: 1, to: 15, text: "Original quote" },
+	});
+	const snapshots = s.current()?.attachments;
+	const pending = s.sendChat(s.tabId, "model");
+	await vi.waitFor(() => expect(s.api.chatSend).toHaveBeenCalledOnce());
+	expect(s.api.chatSend.mock.calls[0]?.[0].messages[0].attachments).toEqual(
+		snapshots,
+	);
+	expect(s.current()?.attachments).toEqual([]);
+	updateTabChat(s.tabId, (chat) => ({ ...chat, draft: "Next turn" }));
+	attachToChat({ kind: "selection", path: "/notes/a.md", text: "New quote" });
+	s.finish({ status: "complete", text: "Done" });
+	await pending;
+	expect(s.current()?.messages[0].attachments).toEqual(snapshots);
+	expect(s.current()?.attachments?.[0].text).toBe("New quote");
+});

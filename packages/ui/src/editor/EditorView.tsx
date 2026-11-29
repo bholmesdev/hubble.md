@@ -13,6 +13,7 @@ import {
 	parseMarkdownFrontMatter,
 	ReviewMarkExtension,
 	RichTextClipboardExtension,
+	selectionToMarkdown,
 	tiptapDocToMarkdown,
 } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
@@ -27,6 +28,7 @@ import {
 } from "@tiptap/react";
 import { useRef, useState } from "react";
 import { clearActiveEditor, setActiveEditor } from "./activeEditor";
+import { type EditorAttachment, revealAttachment } from "./attachments";
 import { CODE_BLOCK_COPY_EVENT, HubbleCodeBlock } from "./CodeBlockExtension";
 import { EmptyBlockDirectionExtension } from "./EmptyBlockDirectionExtension";
 import { LinkClickExtension } from "./LinkClickExtension";
@@ -96,6 +98,9 @@ export type EditorViewProps = {
 	onMessage?: (message: string, type: "success" | "error") => void;
 	/** Review threads in the open document, republished on every edit, so an
 	 * app can list them in its own chrome. */
+	onAttach?: (attachment: EditorAttachment) => void;
+	attachmentToReveal?: EditorAttachment;
+	onAttachmentRevealed?: (success: boolean) => void;
 	onReviewThreadsChange?: (threads: ReviewThread[]) => void;
 	/** Footer status for non-default spellcheck languages. Desktop-only. */
 	spellcheckStatus?: SpellcheckStatus | null;
@@ -121,6 +126,9 @@ export function EditorView({
 	onOpenWikiLink,
 	onMessage,
 	onReviewThreadsChange,
+	onAttach,
+	attachmentToReveal,
+	onAttachmentRevealed,
 	spellcheckStatus,
 }: EditorViewProps) {
 	const initialFrontMatter = parseMarkdownFrontMatter(initialMarkdown);
@@ -141,6 +149,7 @@ export function EditorView({
 	);
 	const frontMatterStateRef = useRef(frontMatterState);
 	const editorRef = useRef<Editor | null>(null);
+	const latestReveal = useRef<EditorAttachment | undefined>(undefined);
 
 	// Only used at editor creation. Later file loads sync through setContent.
 	const [initialDoc] = useState(() =>
@@ -322,10 +331,33 @@ export function EditorView({
 		},
 	);
 
+	const attachRoot = (node: HTMLDivElement | null) => {
+		const cleanup = attachDocument(node);
+		const previous = latestReveal.current;
+		latestReveal.current = attachmentToReveal;
+		if (
+			node &&
+			editor &&
+			attachmentToReveal &&
+			previous !== attachmentToReveal
+		) {
+			const selection = attachmentToReveal;
+			// Parent document synchronization finishes in this commit before revealing its range.
+			queueMicrotask(() => {
+				if (
+					node.isConnected &&
+					!editor.isDestroyed &&
+					latestReveal.current === selection
+				)
+					onAttachmentRevealed?.(revealAttachment(editor, selection));
+			});
+		}
+		return cleanup;
+	};
 	return (
 		<div
 			className="relative flex h-full min-h-0 flex-col"
-			ref={attachDocument}
+			ref={attachRoot}
 			data-hubble-editor
 		>
 			<div
@@ -390,11 +422,33 @@ export function EditorView({
 						/>
 						<SlashCommandMenu editor={editor} viewportRef={editorViewportRef} />
 						<SelectionFormattingToolbar
+							onAttach={
+								onAttach && editor
+									? () =>
+											onAttach({
+												kind: "selection",
+												path,
+												text: selectionToMarkdown(
+													editor.state.selection,
+												).trimEnd(),
+												source: {
+													from: editor.state.selection.from,
+													to: editor.state.selection.to,
+													text: editor.state.doc.textBetween(
+														editor.state.selection.from,
+														editor.state.selection.to,
+														"\n",
+													),
+												},
+											})
+									: undefined
+							}
 							editor={editor}
 							viewport={editorViewportEl}
 							onComment={() => reviewCommentRef.current?.addComment()}
 						/>
 						<ReviewCommentPopover
+							onAttach={onAttach}
 							editor={editor}
 							filePath={path}
 							viewportRef={editorViewportRef}

@@ -1,4 +1,8 @@
-import { CHAT_TEXT_LIMIT, chatMessageSchema } from "@hubble.md/chat";
+import {
+	CHAT_TEXT_LIMIT,
+	chatAttachmentSchema,
+	chatMessageSchema,
+} from "@hubble.md/chat";
 import {
 	type CommandBindings,
 	cleanCommandBindings,
@@ -234,6 +238,7 @@ const conversationSchema = z.object({
 			),
 		),
 	draft: z.string().max(CHAT_TEXT_LIMIT),
+	attachments: z.array(chatAttachmentSchema).max(20).optional(),
 	model: z.string().max(200),
 });
 

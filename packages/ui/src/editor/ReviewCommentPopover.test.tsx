@@ -101,7 +101,7 @@ describe("ReviewCommentPopover", () => {
 		expect(document.querySelector("[data-review-comment-popover]")).toBeNull();
 	});
 
-	it("offers the agent prompt on the thread itself, not behind a menu", async () => {
+	it("attaches a thread with its source and comment snapshot", async () => {
 		const editor = new Editor({
 			element: document.createElement("div"),
 			extensions: [StarterKit, ReviewMarkExtension],
@@ -112,9 +112,9 @@ describe("ReviewCommentPopover", () => {
 		const viewport = document.createElement("div");
 		viewport.append(editor.view.dom);
 		document.body.append(viewport);
-		renderPopover(editor, viewport);
+		const onAttach = vi.fn();
+		renderPopover(editor, viewport, { onAttach });
 
-		const writeText = stubClipboard();
 		const mark = editor.view.dom.querySelector(
 			'[data-review-type="reviewComment"]',
 		);
@@ -123,15 +123,21 @@ describe("ReviewCommentPopover", () => {
 		});
 
 		const copy = document.querySelector<HTMLButtonElement>(
-			"[data-review-comment-popover] [data-review-copy-agent-prompt]",
+			"[data-review-comment-popover] [data-review-attach]",
 		);
 		expect(copy).toBeInstanceOf(HTMLButtonElement);
 		await act(async () => {
 			copy?.click();
 		});
 
-		expect(writeText).toHaveBeenCalledWith(
-			"Address comment c1 in /notes/plan.md",
+		expect(onAttach).toHaveBeenCalledWith(
+			expect.objectContaining({
+				kind: "thread",
+				path: "/notes/plan.md",
+				threadId: "c1",
+				text: "commented",
+				comments: [{ author: "human", body: "A note" }],
+			}),
 		);
 	});
 
@@ -546,15 +552,6 @@ function renderPopover(
 	};
 	act(() => render());
 	return render;
-}
-
-function stubClipboard() {
-	const writeText = vi.fn(async () => {});
-	Object.defineProperty(navigator, "clipboard", {
-		configurable: true,
-		value: { writeText },
-	});
-	return writeText;
 }
 
 function findTextPosition(editor: Editor, text: string) {

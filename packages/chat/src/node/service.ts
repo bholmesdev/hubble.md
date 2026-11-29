@@ -74,7 +74,9 @@ export class ChatService {
 	}
 	checkBudget(input: unknown) {
 		const messages = z.array(chatMessageSchema).min(1).max(100).parse(input);
-		return withinChatTokenBudget(chatResponseInput(messages));
+		return withinChatTokenBudget(
+			chatResponseInput(messages, this.getWorkspace()),
+		);
 	}
 	async models() {
 		const token = await this.auth.accessToken();
@@ -107,14 +109,14 @@ export class ChatService {
 		if (this.active || this.accountBusy)
 			throw new Error("Finish the current chat or account action first.");
 		const request = requestSchema.parse(input);
-		const messages = chatInput(request.messages);
+		const workspace = this.getWorkspace();
+		const messages = chatInput(request.messages, workspace);
 		if (!messages.length || messages[messages.length - 1]?.role !== "user")
 			throw new Error("Enter a message first.");
 		const controller = new AbortController();
 		this.active = { id: request.id, controller };
 		let text = "";
 		const context: ResponseInputItem[] = [];
-		const workspace = this.getWorkspace();
 		const checkScope = () => {
 			if (this.getWorkspace() !== workspace) controller.abort();
 			controller.signal.throwIfAborted();
@@ -129,7 +131,11 @@ export class ChatService {
 		};
 		try {
 			const tools = host.createTools(workspace, controller.signal, checkScope);
-			if (!(await withinChatTokenBudget(chatResponseInput(request.messages))))
+			if (
+				!(await withinChatTokenBudget(
+					chatResponseInput(request.messages, workspace),
+				))
+			)
 				throw new Error("Chat is too long. Start a new chat.");
 			checkScope();
 			const token = await this.auth.accessToken();
@@ -139,7 +145,7 @@ export class ChatService {
 				maxRetries: 0,
 				timeout: 120_000,
 			});
-			const history = chatResponseInput(request.messages);
+			const history = chatResponseInput(request.messages, workspace);
 			for (let round = 0; round < 12; round++) {
 				checkScope();
 				const input = [...history, ...context];

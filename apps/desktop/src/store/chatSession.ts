@@ -139,7 +139,10 @@ export async function sendChat(tabId: string, model: string) {
 	const user: ChatMessage = {
 		id: crypto.randomUUID(),
 		role: "user",
-		text: chat.draft.trim(),
+		text: chat.attachments?.some((item) => item.offset !== undefined)
+			? chat.draft
+			: chat.draft.trim(),
+		...(chat.attachments?.length ? { attachments: chat.attachments } : {}),
 		file,
 		status: "complete",
 	};
@@ -177,6 +180,7 @@ export async function sendChat(tabId: string, model: string) {
 		...current,
 		model,
 		draft: "",
+		attachments: [],
 		messages: [
 			...history,
 			{

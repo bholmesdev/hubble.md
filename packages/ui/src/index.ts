@@ -40,6 +40,7 @@ export {
 	runEditorAction,
 	setActiveEditor,
 } from "./editor/activeEditor";
+export { type EditorAttachment, revealAttachment } from "./editor/attachments";
 export {
 	EditorView,
 	type EditorViewProps,

@@ -1,3 +1,4 @@
+import type { ChatAttachment } from "@hubble.md/chat";
 import { useWindowCommands } from "@hubble.md/commands/react";
 import { Button, useCommandShortcutLabel } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
@@ -20,13 +21,20 @@ import {
 import { getChatConnectionState } from "../store/chatConnectionState";
 import { chatSession, sendChat, stopChat } from "../store/chatSession";
 import { sidebarsStore, viewerStore, workspacePathStore } from "../store/state";
-import { EMPTY_CHAT, toggleChatPanel, updateTabChat } from "../store/tabChat";
+import {
+	chatSelection,
+	EMPTY_CHAT,
+	toggleChatPanel,
+	updateTabChat,
+} from "../store/tabChat";
 import { tabsStore } from "../store/tabStore";
+import { ChatAttachments } from "./ChatAttachments";
 import { ChatComposer } from "./ChatComposer";
 import { ChatConnectionControls } from "./ChatConnectionControls";
 import { ChatMark } from "./ChatMark";
 import { ChatModelPicker } from "./ChatModelPicker";
 import { ChatReply } from "./ChatReply";
+import { ChatTranscript } from "./ChatTranscript";
 import { RightSidebarFrame } from "./RightSidebarFrame";
 import { SendArrow } from "./SendArrow";
 
@@ -44,6 +52,7 @@ export function ChatPanel({
 	const tabId = tabs.activeTabId;
 	const tab = tabs.byId[tabId ?? ""];
 	const chat = tab?.chat ?? EMPTY_CHAT;
+	const attachments = chat.attachments ?? [];
 	const connection = useStoreValue(chatConnection);
 	const session = useStoreValue(chatSession);
 	const doc = useStoreValue(viewerStore);
@@ -83,6 +92,28 @@ export function ChatPanel({
 		? chat.model
 		: (models[0]?.slug ?? "");
 	const send = () => void sendChat(tabId, model);
+	const revealSelection = (attachment: ChatAttachment) => {
+		void attempt(async () => {
+			if (viewerStore.get().currentPath !== attachment.path)
+				await loadPath(attachment.path, { tab: tabId });
+			if (tabsStore.get().activeTabId !== tabId) return;
+			if (
+				viewerStore.get().currentPath !== attachment.path ||
+				viewerStore.get().status !== "ready"
+			)
+				throw new Error("Could not open the selection’s file.");
+			chatSelection.set({ ...attachment, tabId });
+		}).then((result) => {
+			if (!result.ok)
+				chatSession.set({ ...chatSession.get(), error: result.error });
+		});
+	};
+	const removeAttachment = (id: string) => {
+		updateTabChat(tabId, (chat) => ({
+			...chat,
+			attachments: (chat.attachments ?? []).filter((item) => item.id !== id),
+		}));
+	};
 	function openLink(href: string) {
 		void attempt(async () => {
 			if (/^https?:|^mailto:/i.test(href)) {
@@ -189,9 +220,18 @@ export function ChatPanel({
 								}
 								className="space-y-2"
 							>
+								<ChatAttachments
+									attachments={(message.attachments ?? []).filter(
+										(item) => item.offset === undefined,
+									)}
+								/>
 								{message.role === "user" ? (
-									<div className="whitespace-pre-wrap break-words rounded-lg bg-brand px-4 py-3 leading-relaxed text-primary-foreground">
-										{message.text}
+									<div className="rounded-lg bg-brand px-4 py-3 text-primary-foreground">
+										<ChatTranscript
+											text={message.text}
+											attachments={message.attachments ?? []}
+											onReveal={revealSelection}
+										/>
 									</div>
 								) : (
 									<ChatReply
@@ -234,11 +274,23 @@ export function ChatPanel({
 								Try opening file again
 							</Button>
 						) : null}
+						<ChatAttachments
+							attachments={attachments.filter(
+								(item) => item.offset === undefined,
+							)}
+							onRemove={removeAttachment}
+						/>
 						<ChatComposer
+							attachments={attachments}
+							onReveal={revealSelection}
 							key={tabId}
 							text={chat.draft}
-							onEdit={(draft) =>
-								updateTabChat(tabId, (current) => ({ ...current, draft }))
+							onEdit={(draft, attachments) =>
+								updateTabChat(tabId, (current) => ({
+									...current,
+									draft,
+									attachments,
+								}))
 							}
 							onSend={send}
 						/>
