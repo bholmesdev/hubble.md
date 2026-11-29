@@ -11,6 +11,7 @@ import type { FileKind } from "../lib/filePath";
 import type { NotePreview } from "../lib/titleGeneration";
 import type { ThemePreference } from "../theme";
 import type { ChatFileReply, ChatFileRequest } from "./chat";
+import type { VoiceEvent } from "./voice";
 
 export type FileEntry = {
 	path: string;
@@ -162,6 +163,9 @@ export type SpellcheckState = {
 };
 
 export type DesktopApi = {
+	voiceStart(id: string): Promise<void>;
+	voiceStop(id: string): Promise<void>;
+	onVoice(callback: (event: VoiceEvent) => void): () => void;
 	chatModels(): Promise<ChatModel[]>;
 	chatCheckBudget(messages: ChatMessage[]): Promise<boolean>;
 	chatSend(request: ChatRequest): Promise<ChatResult>;
