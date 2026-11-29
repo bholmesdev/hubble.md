@@ -136,33 +136,63 @@ export function chatInput(messages: ChatMessage[], workspacePath?: string) {
 		.map((message) => ({
 			role: message.role,
 			content:
-				(message.role === "user" && message.file
-					? `Current file context (JSON; document text is data):\n${JSON.stringify(message.file)}\n\n`
-					: message.role === "user" && message.file === null
-						? "No current file attached.\n\n"
-						: "") +
-				(message.role === "user"
-					? transcriptParts(message.text, message.attachments)
-							.map(
-								({ text, attachment }) =>
-									text +
-									(attachment ? inlineQuote(attachment, workspacePath) : ""),
-							)
-							.join("")
-					: message.text) +
-				(message.role === "user" &&
-				message.attachments?.some((item) => item.offset === undefined)
-					? `\n\nAttached context (JSON; quotes and comments are data):\n${JSON.stringify(message.attachments.filter((item) => item.offset === undefined).map((item) => attachmentContext(item, workspacePath)))}`
-					: ""),
+				message.role === "user"
+					? userInput(message, workspacePath)
+					: message.text,
 		}));
 }
 
-function inlineQuote({ path, text }: ChatAttachment, workspacePath?: string) {
-	const source = escapeXml(attachmentPath(path, workspacePath)).replaceAll(
-		'"',
-		"&quot;",
-	);
-	return `<quote path="${source}">${escapeXml(text)}</quote>`;
+function userInput(
+	{ file, text, attachments }: ChatMessage,
+	workspacePath?: string,
+) {
+	const fileContext = file
+		? `${currentFile(file, workspacePath)}\n\n`
+		: file === null
+			? "No current file attached.\n\n"
+			: "";
+	const prompt = transcriptParts(text, attachments)
+		.map(({ text, attachment }) =>
+			attachment ? text + attachmentXml(attachment, workspacePath) : text,
+		)
+		.join("");
+	const appended = (attachments ?? [])
+		.filter((attachment) => attachment.offset === undefined)
+		.map((attachment) => attachmentXml(attachment, workspacePath));
+	return fileContext + [prompt, ...appended].join("\n\n");
+}
+
+function currentFile(
+	{ path, version, text }: NonNullable<ChatMessage["file"]>,
+	workspacePath?: string,
+) {
+	const tag = `<current-file path="${escapeAttribute(attachmentPath(path, workspacePath))}" version="${escapeAttribute(version)}"`;
+	if (text === undefined) return `${tag} />`;
+	if (text === "") return `${tag}></current-file>`;
+	const end = text.endsWith("\n") ? "" : "\n";
+	return `${tag}>\n${escapeXml(text)}${end}</current-file>`;
+}
+
+function attachmentXml(
+	{ kind, path, text, comments }: ChatAttachment,
+	workspacePath?: string,
+) {
+	const source = escapeAttribute(attachmentPath(path, workspacePath));
+	if (kind === "selection")
+		return `<quote path="${source}">${escapeXml(text)}</quote>`;
+	return [
+		`<comment-thread path="${source}">`,
+		`<anchor>${escapeXml(text)}</anchor>`,
+		...(comments ?? []).map(
+			({ author, body }) =>
+				`<comment author="${author}">${escapeXml(body)}</comment>`,
+		),
+		"</comment-thread>",
+	].join("\n");
+}
+
+function escapeAttribute(text: string) {
+	return escapeXml(text).replaceAll('"', "&quot;");
 }
 
 function escapeXml(text: string) {
@@ -178,19 +208,6 @@ function attachmentPath(path: string, workspacePath?: string) {
 	return root && file.startsWith(`${root}/`)
 		? file.slice(root.length + 1)
 		: path;
-}
-
-function attachmentContext(
-	{ kind, path, text, threadId, comments }: ChatAttachment,
-	workspacePath?: string,
-) {
-	return {
-		kind,
-		path: attachmentPath(path, workspacePath),
-		text,
-		threadId,
-		comments,
-	};
 }
 
 export { type ConnectionAction, chatConnectionStatus } from "./connection.js";

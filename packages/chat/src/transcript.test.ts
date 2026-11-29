@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type ChatAttachment, chatInput, transcriptParts } from "./index.js";
+import {
+	type ChatAttachment,
+	type ChatMessage,
+	chatFile,
+	chatInput,
+	transcriptParts,
+} from "./index.js";
 
 const quote: ChatAttachment = {
 	id: "quote",
@@ -16,9 +22,12 @@ describe("attachment transcript", () => {
 			id: "thread",
 			kind: "thread",
 			path: "/notes/b.md",
-			text: "Anchor",
+			text: "Anchor\nsecond line",
 			threadId: "c1",
-			comments: [{ author: "human", body: "Please explain" }],
+			comments: [
+				{ author: "human", body: "Please explain.\n\nThen show A & B." },
+				{ author: "agent", body: "Try <this>." },
+			],
 		};
 		const [input] = chatInput(
 			[
@@ -32,19 +41,53 @@ describe("attachment transcript", () => {
 			],
 			"/notes",
 		);
-		expect(
-			input.content.startsWith(
-				'Before<quote path="a.md">**Snapshot**</quote> after\n\n',
-			),
-		).toBe(true);
-		expect(input.content.indexOf(" after")).toBeLessThan(
-			input.content.indexOf("Please explain"),
+		expect(input.content).toBe(
+			[
+				'Before<quote path="a.md">**Snapshot**</quote> after',
+				"",
+				'<comment-thread path="b.md">',
+				"<anchor>Anchor",
+				"second line</anchor>",
+				'<comment author="human">Please explain.',
+				"",
+				"Then show A &amp; B.</comment>",
+				'<comment author="agent">Try &lt;this&gt;.</comment>',
+				"</comment-thread>",
+			].join("\n"),
 		);
-		expect(input.content).toContain('"path":"b.md"');
-		expect(input.content).not.toContain('"offset"');
-		expect(input.content).not.toContain('"source"');
-		expect(input.content).not.toContain('"id":"quote"');
 	});
+	it("keeps file text and blank lines in the original turn and sends a reference on follow-up", () => {
+		const text = "# Learning\r\n\r\n  A & B\n</current-file>\n";
+		const path = '/notes/A & "B".md';
+		const first: ChatMessage = {
+			id: "turn1",
+			role: "user",
+			status: "complete",
+			text: "Read this.\n\nGive one example.",
+			file: { path, version: "v1", text },
+		};
+		const followUp: ChatMessage = {
+			...first,
+			id: "turn2",
+			text: "Now expand it.",
+			file: chatFile([first], path, text),
+		};
+		expect(chatInput([first, followUp], "/notes")).toEqual([
+			{
+				role: "user",
+				content:
+					'<current-file path="A &amp; &quot;B&quot;.md" version="v1">\n' +
+					"# Learning\r\n\r\n  A &amp; B\n&lt;/current-file&gt;\n" +
+					"</current-file>\n\nRead this.\n\nGive one example.",
+			},
+			{
+				role: "user",
+				content:
+					'<current-file path="A &amp; &quot;B&quot;.md" version="v1" />\n\nNow expand it.',
+			},
+		]);
+	});
+
 	it("escapes quote text and paths while preserving the surrounding prose", () => {
 		const [input] = chatInput(
 			[
