@@ -14,7 +14,10 @@ export default [
 	),
 	{ ignores: ["**/_generated/", "**/vendor/"] },
 	{
-		files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+		files: [
+			"apps/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+			"packages/ui/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+		],
 		languageOptions: { parser: tsParser },
 		linterOptions: { noInlineConfig: true },
 		plugins: {
@@ -32,6 +35,8 @@ export default [
 			"apps/*/src/**/*.{js,jsx,ts,tsx}",
 			"packages/*/src/**/*.{js,jsx,ts,tsx}",
 		],
+		languageOptions: { parser: tsParser },
+		linterOptions: { noInlineConfig: true },
 		plugins: { "react-hooks": reactHooks },
 		rules: { "react-hooks/set-state-in-effect": "error" },
 	},
