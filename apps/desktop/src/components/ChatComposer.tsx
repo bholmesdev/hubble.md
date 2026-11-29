@@ -2,7 +2,7 @@ import { CHAT_TEXT_LIMIT } from "@hubble.md/chat";
 import { VirtualCursor } from "@hubble.md/ui";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 export function ChatComposer({
 	text,
@@ -70,13 +70,14 @@ export function ChatComposer({
 		},
 		onUpdate: ({ editor }) => onEdit(editor.getText({ blockSeparator: "\n" })),
 	});
-	useEffect(() => {
-		if (editor && editor.getText({ blockSeparator: "\n" }) !== text)
+	const attachComposer = (node: HTMLDivElement | null) => {
+		container.current = node;
+		if (node && editor && editor.getText({ blockSeparator: "\n" }) !== text)
 			editor.commands.setContent(documentFor(text), { emitUpdate: false });
-	}, [editor, text]);
+	};
 	return (
 		<div
-			ref={container}
+			ref={attachComposer}
 			onCompositionStart={() => setComposing(true)}
 			onCompositionEnd={() => setComposing(false)}
 			className={`relative min-h-16 max-h-[min(40vh,20rem)] overflow-x-hidden overflow-y-auto py-1 leading-relaxed ${composing ? "[&_.tiptap]:caret-brand-accent" : ""}`}

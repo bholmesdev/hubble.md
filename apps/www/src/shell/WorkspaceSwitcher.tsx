@@ -1,9 +1,8 @@
-import { api } from "@hubble.md/sync-backend";
-import type { Doc } from "@hubble.md/sync-backend/types";
 import { Modal, WorkspaceSwitcherMenu } from "@hubble.md/ui";
 import { ConvexHttpClient } from "convex/browser";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { categorizeError, describeError } from "../connection/convex-error";
+import { useWorkspaceList } from "../connection/workspaces";
 import { CreateWorkspaceForm } from "./CreateWorkspaceForm";
 
 type Props = {
@@ -24,24 +23,12 @@ export function WorkspaceSwitcher({
 	const [open, setOpen] = useState(false);
 	const [createOpen, setCreateOpen] = useState(false);
 	const [client] = useState(() => new ConvexHttpClient(url));
-	const [workspaces, setWorkspaces] = useState<Doc<"workspaces">[]>([]);
-	const [error, setError] = useState<string | null>(null);
-
-	useEffect(() => {
-		let cancelled = false;
-		(async () => {
-			try {
-				const result = await client.query(api.sync.listWorkspaces, {});
-				if (cancelled) return;
-				setWorkspaces(result);
-			} catch (err) {
-				if (!cancelled) setError(describeError(categorizeError(err)));
-			}
-		})();
-		return () => {
-			cancelled = true;
-		};
-	}, [client]);
+	const result = useWorkspaceList(url);
+	const workspaces = result.status === "ready" ? result.value : [];
+	const error =
+		result.status === "error"
+			? describeError(categorizeError(result.error))
+			: null;
 
 	return (
 		<>

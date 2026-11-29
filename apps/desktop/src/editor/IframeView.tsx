@@ -1,6 +1,7 @@
+import { listen } from "@hubble.md/core/events";
 import { hasMarkdownExtension, withMarkdownExtension } from "@hubble.md/editor";
 import type { CSSProperties } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { z } from "zod/v4";
 import { desktopApi } from "../desktopApi";
 import {
@@ -107,71 +108,55 @@ export function IframeView({
 	onError,
 	onHeightChange,
 }: IframeViewProps) {
-	const iframeRef = useRef<HTMLIFrameElement | null>(null);
 	const recordedUseRef = useRef(false);
 	const [token] = useState(() => crypto.randomUUID());
 	const [error, setError] = useState<string | null>(null);
 
-	useEffect(() => {
-		onError?.(error);
-	}, [error, onError]);
+	const reportError = (message: string | null) => {
+		setError(message);
+		onError?.(message);
+	};
 
-	useEffect(() => {
-		// Runtime height messages resize inline embeds. Full-page apps ignore the
-		// height but still use the message as proof that their runtime booted.
-		const onMessage = (event: MessageEvent) => {
-			const data = event.data as {
-				type?: unknown;
-				height?: unknown;
-				token?: unknown;
-			} | null;
-			if (!isMessageForHtmlApp(data, iframeRef.current)) return;
-			if (!data || data.type !== "hubble:html-app-height") return;
-			// This runtime message proves the injected HTML App booted. iframe load
-			// events alone also fire for browser error documents.
-			if (!recordedUseRef.current) {
-				recordedUseRef.current = true;
-				void desktopApi.recordTelemetryActivity({ usedHtmlApp: true });
+	const attachIframe = (iframe: HTMLIFrameElement | null) => {
+		if (!iframe) return;
+		return listen(window, "message", (event) => {
+			const data = event.data as (HtmlAppRequest & { height?: unknown }) | null;
+			if (!data || !isMessageForHtmlApp(data, iframe)) return;
+
+			if (data.type === "hubble:request") {
+				void handleHtmlAppRequest(data, workspacePath, htmlAppPath).then(
+					(response) => {
+						if (!isWindowProxy(event.source)) return;
+						event.source.postMessage(
+							{ ...response, id: data.id, type: "hubble:response" },
+							"*",
+						);
+					},
+				);
+			} else if (data.type === "hubble:html-app-height") {
+				// The runtime message proves the app booted. iframe load also
+				// fires for browser error documents.
+				if (!recordedUseRef.current) {
+					recordedUseRef.current = true;
+					void desktopApi.recordTelemetryActivity({ usedHtmlApp: true });
+				}
+				if (!onHeightChange) return;
+				const height = Number(data.height);
+				if (!Number.isFinite(height)) return;
+				const clamped = Math.max(
+					MIN_IFRAME_HEIGHT,
+					Math.min(MAX_IFRAME_HEIGHT, Math.ceil(height) + IFRAME_PADDING),
+				);
+				onHeightChange(clamped);
 			}
-			if (!onHeightChange) return;
-			const height = Number(data.height);
-			if (!Number.isFinite(height)) return;
-			const clamped = Math.max(
-				MIN_IFRAME_HEIGHT,
-				Math.min(MAX_IFRAME_HEIGHT, Math.ceil(height) + IFRAME_PADDING),
-			);
-			onHeightChange?.(clamped);
-		};
-
-		window.addEventListener("message", onMessage);
-		return () => window.removeEventListener("message", onMessage);
-	}, [onHeightChange]);
-
-	useLayoutEffect(() => {
-		const onMessage = (event: MessageEvent) => {
-			const request = event.data as HtmlAppRequest | null;
-			if (!isMessageForHtmlApp(request, iframeRef.current)) return;
-			if (!request || request.type !== "hubble:request") return;
-			void handleHtmlAppRequest(request, workspacePath, htmlAppPath).then(
-				(response) => {
-					if (!isWindowProxy(event.source)) return;
-					event.source.postMessage(
-						{ ...response, id: request.id, type: "hubble:response" },
-						"*",
-					);
-				},
-			);
-		};
-
-		window.addEventListener("message", onMessage);
-		return () => window.removeEventListener("message", onMessage);
-	}, [htmlAppPath, workspacePath]);
+		});
+	};
 
 	if (error) return null;
 
 	return (
 		<iframe
-			ref={iframeRef}
+			ref={attachIframe}
 			className={className}
 			name={token}
 			scrolling="auto"
@@ -180,8 +165,8 @@ export function IframeView({
 			src={src}
 			style={style}
 			width="100%"
-			onError={() => setError("Failed to load iframe.")}
-			onLoad={() => setError(null)}
+			onError={() => reportError("Failed to load iframe.")}
+			onLoad={() => reportError(null)}
 		/>
 	);
 }
@@ -501,10 +486,10 @@ function isWindowProxy(source: MessageEventSource | null): source is Window {
 }
 
 function isMessageForHtmlApp(
-	data: { token?: unknown } | null,
-	iframe: HTMLIFrameElement | null,
+	data: { token?: unknown },
+	iframe: HTMLIFrameElement,
 ): boolean {
-	return typeof data?.token === "string" && data.token === iframe?.name;
+	return typeof data.token === "string" && data.token === iframe.name;
 }
 
 function hasOwn(object: object, key: string) {

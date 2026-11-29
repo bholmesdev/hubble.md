@@ -243,7 +243,7 @@
 }
 
 /* Keep room for the gutter comment badges when the clamp would leave less. */
-[data-hubble-editor] .editorViewport[data-review-gutter] .ProseMirror {
+[data-hubble-editor] .editorViewport:has(> [data-review-gutter]) .ProseMirror {
 	padding-inline-end: max(var(--editor-content-padding-inline), 3.25rem);
 }
 

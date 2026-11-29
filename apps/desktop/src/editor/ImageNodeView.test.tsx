@@ -16,7 +16,9 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 });
 
-async function renderImage() {
+async function renderImage(
+	content = '<p>Before</p><img src="image.png"><p>After</p>',
+) {
 	vi.resetModules();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	let resolve!: (path: string) => void;
@@ -34,7 +36,7 @@ async function renderImage() {
 	let filePath = "/notes/doc.md";
 	editor = new Editor({
 		extensions: [StarterKit, createImageExtension(() => filePath)],
-		content: '<p>Before</p><img src="image.png"><p>After</p>',
+		content,
 	});
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -81,4 +83,17 @@ it("keeps a resolved image mounted when its note is renamed in the same folder",
 	});
 	expect(resolvePath).toHaveBeenCalledTimes(1);
 	expect(host.querySelector("img")).toBe(image);
+});
+
+it("shares path resolution between images that point to the same local file", async () => {
+	const { host, resolve, resolvePath } = await renderImage(
+		'<img src="image.png"><img src="image.png">',
+	);
+	expect(resolvePath).toHaveBeenCalledTimes(1);
+	await act(async () => resolve("/notes/image.png"));
+	expect(
+		Array.from(host.querySelectorAll("img"), (image) =>
+			image.getAttribute("src"),
+		),
+	).toEqual(["asset:/notes/image.png", "asset:/notes/image.png"]);
 });

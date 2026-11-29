@@ -31,7 +31,7 @@ export function ResizableSidebar({
 	maxWidth: number;
 	onWidthChange: (width: number) => void;
 	onCollapse?: () => void;
-	onCommit?: () => void;
+	onCommit?: (width: number) => void;
 	resizeLabel: string;
 	panelRef?: RefObject<HTMLElement | null>;
 }) {
@@ -54,9 +54,9 @@ export function ResizableSidebar({
 		targetRef,
 		onResizeStart: () => preview(false),
 		onResizeEnd: () => preview(false),
-		onCommit: () => {
+		onCommit: (width) => {
 			if (collapsedRef.current && onCollapse) onCollapse();
-			else onCommit?.();
+			else onCommit?.(width);
 			preview(false);
 		},
 		getPointerValue: ({ event, startRect }) => {

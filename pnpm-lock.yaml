@@ -228,6 +228,9 @@ importers:
       '@hubble.md/convex-client':
         specifier: workspace:*
         version: link:../../packages/convex-client
+      '@hubble.md/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@hubble.md/editor':
         specifier: workspace:*
         version: link:../../packages/editor

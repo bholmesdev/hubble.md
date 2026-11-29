@@ -1,10 +1,4 @@
-import {
-	type ComponentPropsWithoutRef,
-	type ReactNode,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ComponentPropsWithoutRef, type ReactNode, useState } from "react";
 import { cn } from "../lib/utils";
 import styles from "./SidebarVisibility.module.css";
 
@@ -27,31 +21,32 @@ export function SidebarVisibility({
 	onExited?: () => void;
 	contentClassName?: string;
 }) {
-	const content = useRef<HTMLDivElement>(null);
 	const [visible, setVisible] = useState(open);
 	if (!open && visible) setVisible(false);
-	useEffect(() => {
-		if (!open || visible) return;
-		// Let the container query place the closed panel before starting its entry slide.
-		let frame = requestAnimationFrame(() => {
-			frame = requestAnimationFrame(() => setVisible(true));
-		});
-		return () => cancelAnimationFrame(frame);
-	}, [open, visible]);
-	useEffect(() => {
-		if (open || !overlay || !onExited) return;
-		let current = true;
-		// CSS owns timing and reduced motion; waiting on its animations also handles cancellation.
-		const animations = content.current?.getAnimations?.() ?? [];
-		void Promise.allSettled(
-			animations.map((animation) => animation.finished),
-		).then(() => {
-			if (current) onExited();
-		});
-		return () => {
-			current = false;
-		};
-	}, [open, overlay, onExited]);
+	const attachContent = (content: HTMLDivElement | null) => {
+		if (!content) return;
+		if (open && !visible) {
+			// Let the container query place the closed panel before starting its entry slide.
+			let frame = requestAnimationFrame(() => {
+				frame = requestAnimationFrame(() => setVisible(true));
+			});
+			return () => cancelAnimationFrame(frame);
+		}
+		if (!open && overlay && onExited) {
+			let current = true;
+			// CSS owns timing and reduced motion. Finished promises also settle on cancellation.
+			const animations = content.getAnimations?.() ?? [];
+			void Promise.allSettled(
+				animations.map((animation) => animation.finished),
+			).then(() => {
+				if (current) onExited();
+			});
+			return () => {
+				current = false;
+			};
+		}
+	};
+
 	return (
 		<div
 			{...props}
@@ -63,7 +58,7 @@ export function SidebarVisibility({
 			aria-hidden={!open}
 		>
 			<div
-				ref={content}
+				ref={attachContent}
 				data-visible={visible}
 				inert={!visible}
 				aria-hidden={!visible}

@@ -1,7 +1,7 @@
 import { useWindowCommands } from "@hubble.md/commands/react";
 import { Button, useCommandShortcutLabel } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import MingcuteEditLine from "~icons/mingcute/edit-line";
 import MingcuteSidebarRightLine from "~icons/mingcute/sidebar-right-line";
 import { desktopApi } from "../desktopApi";
@@ -48,17 +48,30 @@ export function ChatPanel({
 	const session = useStoreValue(chatSession);
 	const doc = useStoreValue(viewerStore);
 	const workspace = useStoreValue(workspacePathStore);
-	const transcript = useRef<HTMLDivElement>(null);
+	const transcript = useRef<{
+		node: HTMLDivElement;
+		open: boolean;
+		messages: typeof chat.messages;
+	} | null>(null);
 	const [scrolled, setScrolled] = useState(false);
 	const closeTitle = useCommandShortcutLabel("Close Chat", "app.toggle-chat");
 	useWindowCommands([{ command: "app.toggle-chat", run: toggleChatPanel }], {
 		scope: "app",
 		enabled: Boolean(tabId && tab?.path),
 	});
-	useEffect(() => {
-		if (open && chat.messages.length)
-			transcript.current?.scrollTo({ top: transcript.current.scrollHeight });
-	}, [open, chat.messages]);
+	const attachTranscript = (node: HTMLDivElement | null) => {
+		if (!node) return;
+		const previous = transcript.current;
+		transcript.current = { node, open, messages: chat.messages };
+		if (
+			open &&
+			chat.messages.length &&
+			(previous?.node !== node ||
+				previous.open !== open ||
+				previous.messages !== chat.messages)
+		)
+			node.scrollTo({ top: node.scrollHeight });
+	};
 	if (!tabId || !tab?.path) return null;
 	const { busy, models, error } = connection;
 	const ready = getChatConnectionState(connection).ready;
@@ -161,7 +174,7 @@ export function ChatPanel({
 			) : (
 				<>
 					<div
-						ref={transcript}
+						ref={attachTranscript}
 						onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
 						role="log"
 						aria-label="Chat messages"

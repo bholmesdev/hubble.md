@@ -1,5 +1,5 @@
 import { store } from "@simplestack/store";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { desktopApi } from "../desktopApi";
 
@@ -42,41 +42,83 @@ export async function hasHubbleSkillsInstalled(
 	}
 }
 
-/**
- * Whether every Hubble skill is installed, or null until the first check
- * returns. Polls until they are, so installing from a terminal (e.g. with the
- * skills CLI) shows up without refocusing the window. Detection is a handful
- * of readdirs. Window focus re-checks either way, so skills removed while
- * Hubble was in the background bring the Install button back. Without a
- * workspace, only the home dir's skill folders are checked.
- */
-export function useHubbleSkills(workspacePath?: string) {
-	const [installed, setInstalled] = useState<boolean | null>(null);
-	const [installing, setInstalling] = useState(false);
+type SkillsStatus = {
+	installed: boolean | null;
+	listeners: Set<() => void>;
+	check: () => Promise<void>;
+	stop: () => void;
+};
 
-	useEffect(() => {
-		let active = true;
-		const check = () => {
-			void hasHubbleSkillsInstalled(workspacePath).then((result) => {
-				if (active) setInstalled(result);
-			});
-		};
-		check();
-		window.addEventListener("focus", check);
-		const interval = installed
-			? undefined
-			: setInterval(check, POLL_INTERVAL_MS);
-		return () => {
+const statuses = new Map<string | undefined, SkillsStatus>();
+
+/** Poll only while a consumer displays this workspace's skill status. */
+export function subscribeHubbleSkills(
+	workspacePath: string | undefined,
+	notify: () => void,
+) {
+	let status = statuses.get(workspacePath);
+	if (!status) {
+		status = watchSkills(workspacePath);
+		statuses.set(workspacePath, status);
+	}
+	status.listeners.add(notify);
+	return () => {
+		status.listeners.delete(notify);
+		if (status.listeners.size === 0) {
+			statuses.delete(workspacePath);
+			status.stop();
+		}
+	};
+}
+
+export function readHubbleSkills(workspacePath?: string) {
+	return statuses.get(workspacePath)?.installed ?? null;
+}
+
+function watchSkills(workspacePath?: string): SkillsStatus {
+	let active = true;
+	let request = 0;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const status: SkillsStatus = {
+		installed: null,
+		listeners: new Set(),
+		check: async () => {
+			clearTimeout(timer);
+			const current = ++request;
+			const installed = await hasHubbleSkillsInstalled(workspacePath);
+			if (!active || current !== request) return;
+			if (status.installed !== installed) {
+				status.installed = installed;
+				for (const listener of status.listeners) listener();
+			}
+			if (!installed && active) timer = setTimeout(check, POLL_INTERVAL_MS);
+		},
+		stop: () => {
 			active = false;
+			clearTimeout(timer);
 			window.removeEventListener("focus", check);
-			clearInterval(interval);
-		};
-	}, [workspacePath, installed]);
+		},
+	};
+	const check = () => {
+		void status.check();
+	};
+	window.addEventListener("focus", check);
+	check();
+	return status;
+}
+
+export function useHubbleSkills(workspacePath?: string) {
+	const [installing, setInstalling] = useState(false);
+	const installed = useSyncExternalStore(
+		(notify) => subscribeHubbleSkills(workspacePath, notify),
+		() => readHubbleSkills(workspacePath),
+		() => null,
+	);
 
 	const install = async () => {
 		setInstalling(true);
 		await installHubbleSkills();
-		setInstalled(await hasHubbleSkillsInstalled(workspacePath));
+		await statuses.get(workspacePath)?.check();
 		setInstalling(false);
 	};
 
