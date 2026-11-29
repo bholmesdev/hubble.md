@@ -1,4 +1,9 @@
-import { CHAT_LIMIT_ERROR, type ChatMessage, chatFile } from "@hubble.md/chat";
+import {
+	CHAT_LIMIT_ERROR,
+	CHAT_MESSAGE_LIMIT,
+	type ChatMessage,
+	chatFile,
+} from "@hubble.md/chat";
 import { store } from "@simplestack/store";
 import { desktopApi } from "../desktopApi";
 import { isEditableFile } from "../lib/filePath";
@@ -183,6 +188,11 @@ async function sendReply(tabId: string, model: string) {
 		!model
 	)
 		return;
+	// Reserve a slot for both the outgoing message and its reply.
+	if (chat.messages.length + 2 > CHAT_MESSAGE_LIMIT) {
+		chatSession.set({ ...chatSession.get(), error: CHAT_LIMIT_ERROR });
+		return;
+	}
 	const path = tabs.byId[tabId]?.path;
 	const editable = path && !isVirtualPath(path) && isEditableFile(path);
 	if (editable && (doc.currentPath !== path || doc.status !== "ready")) return;
@@ -219,7 +229,7 @@ async function sendReply(tabId: string, model: string) {
 		!rightSidebarOpen(sidebarsStore.get())
 	)
 		return;
-	if (!budget.ok || !budget.value || history.length > 99) {
+	if (!budget.ok || !budget.value) {
 		chatSession.set({
 			...chatSession.get(),
 			error: budget.ok ? CHAT_LIMIT_ERROR : budget.error,

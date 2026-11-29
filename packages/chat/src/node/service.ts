@@ -8,6 +8,7 @@ import type {
 import { z } from "zod/v4";
 import {
 	CHAT_LIMIT_ERROR,
+	CHAT_MESSAGE_LIMIT,
 	type ChatDelta,
 	type ChatPayload,
 	type ChatResult,
@@ -22,7 +23,7 @@ import { type WorkspaceTools, workspaceTool } from "./tools.js";
 const requestSchema = z.object({
 	id: z.uuid(),
 	model: z.string().min(1).max(200),
-	messages: z.array(chatMessageSchema).min(1).max(100),
+	messages: z.array(chatMessageSchema).min(1).max(CHAT_MESSAGE_LIMIT),
 });
 
 export type ChatHost = {
@@ -81,7 +82,11 @@ export class ChatService {
 			this.active?.controller.abort();
 	}
 	checkBudget(input: unknown) {
-		const messages = z.array(chatMessageSchema).min(1).max(100).parse(input);
+		const messages = z
+			.array(chatMessageSchema)
+			.min(1)
+			.max(CHAT_MESSAGE_LIMIT)
+			.parse(input);
 		return withinChatTokenBudget(
 			chatResponseInput(messages, this.getWorkspace()),
 		);

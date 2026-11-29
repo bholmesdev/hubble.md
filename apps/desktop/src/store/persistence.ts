@@ -1,4 +1,5 @@
 import {
+	CHAT_MESSAGE_LIMIT,
 	CHAT_TEXT_LIMIT,
 	chatAttachmentSchema,
 	chatMessageSchema,
@@ -229,7 +230,7 @@ const closedTabSchema = z.object({
 const conversationSchema = z.object({
 	messages: z
 		.array(chatMessageSchema)
-		.max(100)
+		.max(CHAT_MESSAGE_LIMIT)
 		.transform((messages) =>
 			messages.map((message) =>
 				message.status === "streaming"

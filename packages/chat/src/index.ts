@@ -13,6 +13,7 @@ export type ChatAccount = {
 };
 
 export type ChatModel = { slug: string; name: string };
+export const CHAT_MESSAGE_LIMIT = 100;
 // Bound stored text separately from the model's input token budget.
 export const CHAT_TEXT_LIMIT = 4_000_000;
 export const CHAT_LIMIT_ERROR = "This chat has reached its length limit.";

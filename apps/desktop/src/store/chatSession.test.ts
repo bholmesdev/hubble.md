@@ -155,6 +155,29 @@ it("keeps the follow-up draft when the user switches tabs during interruption", 
 	expect(s.current()?.draft).toBe("Follow-up");
 });
 
+it("offers a new chat at the message cap without calling the token checker", async () => {
+	const s = await setup();
+	s.updateTabChat(s.tabId, (chat) => ({
+		...chat,
+		messages: Array.from({ length: 100 }, (_, index) => ({
+			id: String(index),
+			role: index % 2 === 0 ? "user" : "assistant",
+			text: "Short message.",
+			status: "complete",
+		})),
+	}));
+	s.api.chatCheckBudget.mockRejectedValue(new Error("Too many messages"));
+
+	await s.sendChat(s.tabId, "model");
+
+	expect(s.chatSession.get().error).toBe(
+		"This chat has reached its length limit.",
+	);
+	expect(s.api.chatCheckBudget).not.toHaveBeenCalled();
+	expect(s.api.chatSend).not.toHaveBeenCalled();
+	expect(s.current()?.draft).toBe("Improve this note");
+});
+
 it("preserves a revised draft when token counting completes after the user edits it", async () => {
 	const s = await setup();
 	let complete: (fits: boolean) => void = () => {};
