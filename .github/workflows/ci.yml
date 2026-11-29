@@ -40,8 +40,8 @@ jobs:
       - name: Run Biome
         run: pnpm check
 
-      - name: Check effects
-        run: pnpm check:effects
+      - name: Run ESLint
+        run: pnpm check:eslint
 
   test:
     name: Tests
@@ -78,6 +78,11 @@ jobs:
   e2e:
     name: Desktop E2E
     runs-on: ubuntu-latest
+    env:
+      REQUIRE_TLDRAW_LICENSE: >-
+        ${{ github.actor != 'dependabot[bot]' &&
+            (github.event_name == 'push' ||
+             github.event.pull_request.head.repo.full_name == github.repository) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -95,6 +100,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      - name: Require tldraw license key
+        if: env.REQUIRE_TLDRAW_LICENSE == 'true'
+        env:
+          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+        run: node scripts/require-tldraw-license.mjs
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -102,8 +113,8 @@ jobs:
         # Runners lack the setuid sandbox helper and a display.
         env:
           ELECTRON_DISABLE_SANDBOX: "1"
-          # Builds without it leave diagrams out, and the diagram test skips.
-          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+          # Fork and Dependabot runs keep the diagram test skip.
+          VITE_TLDRAW_LICENSE_KEY: ${{ env.REQUIRE_TLDRAW_LICENSE == 'true' && secrets.TLDRAW_LICENSE_KEY || '' }}
         run: xvfb-run --auto-servernum pnpm test:e2e
 
       - name: Upload traces
