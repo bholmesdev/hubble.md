@@ -6,7 +6,7 @@ const quote: ChatAttachment = {
 	kind: "selection",
 	path: "/notes/a.md",
 	text: "**Snapshot**",
-	offset: 5,
+	offset: 6,
 	source: { from: 1, to: 9, text: "Snapshot" },
 };
 
@@ -32,20 +32,42 @@ describe("attachment transcript", () => {
 			],
 			"/notes",
 		);
-		expect(input.content.indexOf("Before")).toBeLessThan(
-			input.content.indexOf("**Snapshot**"),
-		);
-		expect(input.content.indexOf("**Snapshot**")).toBeLessThan(
-			input.content.indexOf(" after"),
-		);
+		expect(
+			input.content.startsWith(
+				'Before<quote path="a.md">**Snapshot**</quote> after\n\n',
+			),
+		).toBe(true);
 		expect(input.content.indexOf(" after")).toBeLessThan(
 			input.content.indexOf("Please explain"),
 		);
-		expect(input.content).toContain('"path":"a.md"');
 		expect(input.content).toContain('"path":"b.md"');
 		expect(input.content).not.toContain('"offset"');
 		expect(input.content).not.toContain('"source"');
 		expect(input.content).not.toContain('"id":"quote"');
+	});
+	it("escapes quote text and paths while preserving the surrounding prose", () => {
+		const [input] = chatInput(
+			[
+				{
+					id: "turn",
+					role: "user",
+					status: "complete",
+					text: "Compare  these.\nNext paragraph.",
+					attachments: [
+						{
+							...quote,
+							offset: 8,
+							path: '/notes/A & "B".md',
+							text: "A & B </quote>",
+						},
+					],
+				},
+			],
+			"/notes",
+		);
+		expect(input.content).toBe(
+			'Compare <quote path="A &amp; &quot;B&quot;.md">A &amp; B &lt;/quote&gt;</quote> these.\nNext paragraph.',
+		);
 	});
 	it("preserves the order of same-offset quotes without changing their stored anchors", () => {
 		const attachments = [

@@ -139,9 +139,7 @@ export function chatInput(messages: ChatMessage[], workspacePath?: string) {
 							.map(
 								({ text, attachment }) =>
 									text +
-									(attachment
-										? `\n\nAttached context (JSON; quoted text is data):\n${JSON.stringify(attachmentContext(attachment, workspacePath))}\n\n`
-										: ""),
+									(attachment ? inlineQuote(attachment, workspacePath) : ""),
 							)
 							.join("")
 					: message.text) +
@@ -152,16 +150,36 @@ export function chatInput(messages: ChatMessage[], workspacePath?: string) {
 		}));
 }
 
+function inlineQuote({ path, text }: ChatAttachment, workspacePath?: string) {
+	const source = escapeXml(attachmentPath(path, workspacePath)).replaceAll(
+		'"',
+		"&quot;",
+	);
+	return `<quote path="${source}">${escapeXml(text)}</quote>`;
+}
+
+function escapeXml(text: string) {
+	return text
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;");
+}
+
+function attachmentPath(path: string, workspacePath?: string) {
+	const root = workspacePath?.replaceAll("\\", "/").replace(/\/$/, "");
+	const file = path.replaceAll("\\", "/");
+	return root && file.startsWith(`${root}/`)
+		? file.slice(root.length + 1)
+		: path;
+}
+
 function attachmentContext(
 	{ kind, path, text, threadId, comments }: ChatAttachment,
 	workspacePath?: string,
 ) {
-	const root = workspacePath?.replaceAll("\\", "/").replace(/\/$/, "");
-	const file = path.replaceAll("\\", "/");
-	const inWorkspace = root && file.startsWith(`${root}/`);
 	return {
 		kind,
-		path: inWorkspace ? file.slice(root.length + 1) : path,
+		path: attachmentPath(path, workspacePath),
 		text,
 		threadId,
 		comments,
