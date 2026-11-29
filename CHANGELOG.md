@@ -9,8 +9,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
-- Attach highlighted passages and comment threads to Chat, and jump back to their source from the conversation. [#389](https://github.com/bholmesdev/hubble.md/pull/389)
 - You can now chat with your notes using your ChatGPT account. Ask the agent questions about what you're working on, and have it organize files throughout your workspace. [#355](https://github.com/bholmesdev/hubble.md/pull/355)
+- Attach highlighted passages and comment threads to Chat, and jump back to their source from the conversation. [#389](https://github.com/bholmesdev/hubble.md/pull/389)
 
 ### Changed
 
