@@ -386,7 +386,6 @@ export function ChatPanel({
 								{showStopResponse ? (
 									<Button
 										size="icon-sm"
-										variant="outline"
 										aria-label="Stop response"
 										title="Stop response"
 										onClick={stopChat}
