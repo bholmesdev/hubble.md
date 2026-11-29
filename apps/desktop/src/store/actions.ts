@@ -36,6 +36,11 @@ import {
 	replacePathPrefix,
 } from "../lib/filePath";
 import {
+	closeSidebar,
+	openSidebar,
+	toggleSidebar as toggleSidebarState,
+} from "../lib/layout";
+import {
 	indexMovedFiles,
 	type MovedFile,
 	movedMarkdownFiles,
@@ -48,6 +53,7 @@ import {
 	forgetScrollPositions,
 	rewriteScrollMemory,
 } from "../lib/scrollMemory";
+import { fileSidebarOpen } from "../lib/sidebarMachine";
 import {
 	setThemePreference as applyThemePreference,
 	initTheme,
@@ -91,7 +97,6 @@ import {
 	reviewThreadsStore,
 	type SortMode,
 	shortcutBindingsStore,
-	sidebarOpenStore,
 	sidebarViewStore,
 	spellcheckStore,
 	switcherOpenStore,
@@ -559,7 +564,8 @@ export function setWorkspaceSwitcherOpen(isOpen: boolean) {
 }
 
 export function setSidebarOpen(isOpen: boolean) {
-	sidebarOpenStore.set(isOpen);
+	if (isOpen) openSidebar("left");
+	else closeSidebar("left");
 }
 
 export function setSidebarView(view: SidebarView) {
@@ -568,18 +574,16 @@ export function setSidebarView(view: SidebarView) {
 
 /** Opens the sidebar on a view, or closes it when that view is already showing. Returns whether it opened. */
 export function toggleSidebarView(view: SidebarView) {
-	const { sidebarOpen, sidebarView } = uiStore.get();
-	const opening = !sidebarOpen || sidebarView !== view;
-	uiStore.set((state) => ({
-		...state,
-		sidebarOpen: opening,
-		sidebarView: view,
-	}));
+	const { sidebars, sidebarView } = uiStore.get();
+	const opening = !fileSidebarOpen(sidebars) || sidebarView !== view;
+	if (opening) openSidebar("left");
+	else closeSidebar("left");
+	setSidebarView(view);
 	return opening;
 }
 
 export function toggleSidebar() {
-	sidebarOpenStore.set((open) => !open);
+	toggleSidebarState("left");
 }
 
 export function setTerminalOpen(isOpen: boolean) {
@@ -739,7 +743,7 @@ export function clearViewer() {
 export async function openWorkspaceWithSidebar() {
 	await openWorkspace();
 	if (workspaceStore.get().workspacePath !== null) {
-		sidebarOpenStore.set(true);
+		setSidebarOpen(true);
 	}
 }
 
@@ -749,7 +753,7 @@ export async function createWorkspaceWithSidebar() {
 	if (typeof created !== "string") return;
 	await openWorkspace(created);
 	if (workspaceStore.get().workspacePath !== null) {
-		sidebarOpenStore.set(true);
+		setSidebarOpen(true);
 	}
 }
 

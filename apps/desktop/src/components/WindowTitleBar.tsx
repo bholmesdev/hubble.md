@@ -1,12 +1,15 @@
 import { Button, useCommandShortcutLabel } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
 import { type CSSProperties, type ReactNode, useRef } from "react";
-import MingcuteLayoutLeftLine from "~icons/mingcute/layout-left-line";
+import MingcuteSidebarLeftCollapseLine from "~icons/mingcute/sidebar-left-collapse-line";
+import MingcuteSidebarLeftLine from "~icons/mingcute/sidebar-left-line";
 import { desktopApi } from "../desktopApi";
-import { useCompactWindow } from "../lib/layout";
+import { useCompactWorkspace } from "../lib/layout";
+import { fileSidebarOpen } from "../lib/sidebarMachine";
+import { windowControlsInset } from "../lib/windowChrome";
 import { setSidebarView, toggleSidebar } from "../store/actions";
 import { fullScreenStore } from "../store/fullscreen";
-import { sidebarOpenStore, sidebarViewStore } from "../store/state";
+import { sidebarsStore, sidebarViewStore } from "../store/state";
 import { tabsStore } from "../store/tabStore";
 import { AllTabsMenu } from "./AllTabsMenu";
 import { DocumentTabs } from "./DocumentTabs";
@@ -16,10 +19,6 @@ const START_INSET =
 	desktopApi.platform === "darwin"
 		? "var(--hubble-traffic-light-inset, 70px)"
 		: "8px";
-const END_INSET =
-	desktopApi.platform === "darwin"
-		? "0px"
-		: "calc(100vw - env(titlebar-area-width, calc(100vw - 138px)))";
 const noDragStyle = { WebkitAppRegion: "no-drag" } as CSSProperties;
 
 const dragRegionStyle = {
@@ -27,6 +26,7 @@ const dragRegionStyle = {
 } as CSSProperties;
 
 export function WindowTitleBar({
+	rightSidebarToggle,
 	showSidebarBadge = false,
 	onNewTab,
 	allTabsOpen,
@@ -35,6 +35,7 @@ export function WindowTitleBar({
 	tabStripLeaving = false,
 	children,
 }: {
+	rightSidebarToggle?: ReactNode;
 	showSidebarBadge?: boolean;
 	/** Hides the tab strip while one tab is open; children take its place. */
 	singleTab?: boolean;
@@ -47,11 +48,11 @@ export function WindowTitleBar({
 }) {
 	const tabAreaRef = useRef<HTMLDivElement>(null);
 	const allTabsButtonRef = useRef<HTMLButtonElement>(null);
-	const sidebarOpen = useStoreValue(sidebarOpenStore);
+	const sidebarOpen = useStoreValue(sidebarsStore, fileSidebarOpen);
 	const sidebarView = useStoreValue(sidebarViewStore);
 	const hasTabs = useStoreValue(tabsStore, (tabs) => tabs.order.length > 0);
 	const isFullScreen = useStoreValue(fullScreenStore);
-	const compact = useCompactWindow();
+	const compact = useCompactWorkspace();
 	// Spans the sidebar, so the view toggle can right-align with the sidebar header.
 	const spansSidebar = sidebarOpen && !compact;
 	const toggleSidebarTitle = useCommandShortcutLabel(
@@ -60,7 +61,9 @@ export function WindowTitleBar({
 	);
 	const newTabTitle = useCommandShortcutLabel("New tab", "app.new-tab");
 	const startInset = isFullScreen ? "0px" : START_INSET;
-	const endInset = isFullScreen ? "0px" : END_INSET;
+	const endInset = isFullScreen
+		? "0px"
+		: windowControlsInset(desktopApi.platform);
 	// A lone tab's row spans the whole bar so its title centers on the window;
 	// the sidebar toggle floats over its start unless the sidebar header holds it.
 	const overlayToggle = singleTab && !spansSidebar;
@@ -110,13 +113,21 @@ export function WindowTitleBar({
 					variant="ghost"
 					size="icon-sm"
 					// Stays above the compact sidebar overlay, which covers the title bar.
-					className="relative z-40"
+					className="relative z-40 aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted aria-expanded:hover:text-foreground"
 					style={noDragStyle}
 					onClick={toggleSidebar}
 					aria-label="Toggle sidebar"
+					aria-expanded={sidebarOpen}
 					title={toggleSidebarTitle}
 				>
-					<MingcuteLayoutLeftLine className="size-4" />
+					{sidebarOpen ? (
+						<MingcuteSidebarLeftLine aria-hidden="true" className="size-4" />
+					) : (
+						<MingcuteSidebarLeftCollapseLine
+							aria-hidden="true"
+							className="size-4"
+						/>
+					)}
 					{showSidebarBadge ? (
 						<span className="absolute top-1 end-1 size-1.5 rounded-full bg-primary" />
 					) : null}
@@ -155,7 +166,8 @@ export function WindowTitleBar({
 					/>
 				</>
 			)}
-			{singleTab ? null : (
+			{rightSidebarToggle}
+			{singleTab && !rightSidebarToggle ? null : (
 				<div className="shrink-0" style={{ inlineSize: endInset }} />
 			)}
 		</div>

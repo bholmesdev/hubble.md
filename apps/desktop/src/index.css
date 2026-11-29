@@ -252,3 +252,16 @@
 		opacity: 0;
 	}
 }
+
+.workspace-editor-space {
+	container-type: inline-size;
+	container-name: editor-space;
+}
+.workspace-layout-state {
+	--workspace-mode: wide;
+}
+@container editor-space (width < 300px) {
+	.workspace-layout-state {
+		--workspace-mode: compact;
+	}
+}
