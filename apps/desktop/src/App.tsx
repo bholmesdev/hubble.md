@@ -21,12 +21,20 @@ import {
 	OPEN_COMMAND_PALETTE_EVENT,
 	type PaletteFile,
 	PlainTextEditor,
+	SidebarVisibility,
 	type SpellcheckStatus,
 	setAllSidebarFoldersExpanded,
+	useSidebarPresence,
 	type WikiTarget,
 } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
-import { useRef, useState, useSyncExternalStore } from "react";
+import {
+	type ComponentType,
+	type ReactNode,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { toast } from "sonner";
 import {
 	recentCommandIdsStore,
@@ -76,10 +84,17 @@ import {
 	supportsSourceToggle,
 } from "./lib/filePath";
 import { installHubbleSkills } from "./lib/hubbleSkills";
-import { isCompactWindow, useCompactWindow } from "./lib/layout";
+import {
+	closeSidebar,
+	isCompactWorkspace,
+	observeWorkspaceLayout,
+	useCompactWorkspace,
+	workspaceLayout,
+} from "./lib/layout";
 import { isNewTabPath, isVirtualPath } from "./lib/newTabPage";
 import { resolveRelativeLinkPath } from "./lib/relativeLinkPath";
 import { restoreViewerScroll } from "./lib/restoreViewerScroll";
+import { fileSidebarOpen, rightSidebarOpen } from "./lib/sidebarMachine";
 import { isDefaultLanguage, languageName } from "./lib/spellcheckLanguages";
 import { resolveWikiPath } from "./lib/wikiPath";
 import { SIDEBAR_NAV_SELECTOR } from "./selectors";
@@ -117,11 +132,11 @@ import { canGoBack, canGoForward } from "./store/history";
 import type { SidebarView } from "./store/persistence";
 import {
 	lastSeenVersionStore,
-	sidebarOpenStore,
+	rightSidebarWidthStore,
+	sidebarsStore,
 	spellcheckStore,
 	telemetryConsentStore,
 	terminalPositionStore,
-	uiStore,
 	type ViewMode,
 	viewerStore,
 	workspacePathStore,
@@ -195,14 +210,6 @@ async function openFilePicker() {
 	}
 }
 
-// Covers the title bar too, so the view toggle sits where the docked sidebar puts it.
-const SIDEBAR_OVERLAY =
-	"max-sm:absolute max-sm:inset-y-0 max-sm:start-0 max-sm:z-30 max-sm:flex max-sm:flex-col max-sm:bg-sidebar max-sm:shadow-overlay max-sm:transition-transform max-sm:motion-reduce:transition-none";
-const SIDEBAR_OVERLAY_SHOWN =
-	"contents max-sm:translate-x-0 max-sm:duration-[180ms] max-sm:ease-[cubic-bezier(0.25,1,0.5,1)]";
-const SIDEBAR_OVERLAY_HIDDEN =
-	"hidden max-sm:-translate-x-full max-sm:pointer-events-none max-sm:duration-[140ms] max-sm:ease-[cubic-bezier(0.25,1,0.5,1)]";
-
 let nextSearchRequestId = 0;
 
 /**
@@ -224,11 +231,31 @@ async function searchFileContents(query: string) {
 	return { results, truncated };
 }
 
-function App() {
+export type SidebarPanelProps = {
+	onExited?: () => void;
+	fullHeight: boolean;
+	onOpenSettings: () => void;
+};
+
+function App({
+	rightSidebar: RightSidebar,
+	rightSidebarToggle,
+}: {
+	rightSidebar?: ComponentType<SidebarPanelProps>;
+	rightSidebarToggle?: ReactNode;
+}) {
 	const state = useStoreValue(viewerStore);
-	const compact = useCompactWindow();
+	const compact = useCompactWorkspace();
+	const layout = useStoreValue(workspaceLayout);
+	const rightWidth = useStoreValue(rightSidebarWidthStore);
 	const workspacePath = useStoreValue(workspacePathStore);
-	const sidebarOpen = useStoreValue(sidebarOpenStore);
+	const sidebarOpen = useStoreValue(sidebarsStore, fileSidebarOpen);
+	const rightOpen = useStoreValue(sidebarsStore, rightSidebarOpen);
+	const leftPresence = useSidebarPresence(sidebarOpen, compact);
+	const rightPresence = useSidebarPresence(
+		!!RightSidebar && rightOpen,
+		compact,
+	);
 	const terminalPosition = useStoreValue(terminalPositionStore);
 	const tabs = useStoreValue(tabsStore);
 	const hasWorkspace = workspacePath !== null;
@@ -433,7 +460,7 @@ function App() {
 		"app.reveal": () => revealPath(shortcutPath()),
 		"app.chat-about-note": requestChatAboutNote,
 		"app.toggle-sidebar": () => {
-			const opening = !uiStore.get().sidebarOpen;
+			const opening = !fileSidebarOpen(sidebarsStore.get());
 			setSidebarOpen(opening);
 			if (opening) requestAnimationFrame(() => focusSidebarNav());
 		},
@@ -570,8 +597,17 @@ function App() {
 
 	return (
 		<main
-			className="relative flex h-dvh flex-col bg-background text-foreground"
+			className={`relative h-dvh overflow-clip bg-background text-foreground ${!compact && !!tabs.activeTabId ? "grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)]" : "flex flex-col"}`}
 			onPointerDownCapture={(event) => {
+				if (
+					compact &&
+					rightOpen &&
+					event.target instanceof Element &&
+					!event.target.closest(
+						'[data-sidebar-panel="right"], [data-sidebar-portal="right"]',
+					)
+				)
+					closeSidebar("right");
 				if (
 					event.target instanceof Element &&
 					!event.target.closest(
@@ -585,46 +621,68 @@ function App() {
 				if (
 					!event.defaultPrevented &&
 					event.key === "Escape" &&
-					sidebarOpen &&
-					isCompactWindow()
+					(sidebarOpen || rightOpen) &&
+					isCompactWorkspace()
 				) {
 					event.preventDefault();
-					setSidebarOpen(false);
+					closeSidebar(rightOpen ? "right" : "left");
 				}
 			}}
 		>
+			<span
+				ref={observeWorkspaceLayout}
+				aria-hidden="true"
+				className="workspace-editor-space pointer-events-none absolute"
+				style={{
+					width: `max(0px, calc(100% - ${leftPresence.present ? layout.sidebarWidth : 0}px - ${rightPresence.present ? rightWidth : 0}px))`,
+				}}
+			>
+				<span className="workspace-layout-state" />
+			</span>
 			{showWelcome ? (
 				<div aria-hidden className="h-9 shrink-0 [-webkit-app-region:drag]" />
 			) : (
-				<WindowTitleBar
-					singleTab={!showTabStrip}
-					tabStripLeaving={showTabStrip && !wantsTabStrip}
-					allTabsOpen={allTabsOpen}
-					onAllTabsOpenChange={setAllTabsOpen}
-					showSidebarBadge={
-						!sidebarOpen &&
-						(showReadyCallout ||
-							whatsNewVersion !== null ||
-							telemetryConsent === "unset")
-					}
-					onNewTab={newTab}
-				>
-					{isFileOpen ? (
-						<FileInfoBar
-							scrollContainer={scrollContainerEl}
-							onNewTab={newTab}
-						/>
-					) : null}
-				</WindowTitleBar>
+				<div className={showTabStrip ? "col-span-2" : "min-w-0"}>
+					<WindowTitleBar
+						rightSidebarToggle={
+							tabs.activeTabId && !isFileOpen && !rightOpen
+								? rightSidebarToggle
+								: undefined
+						}
+						singleTab={!showTabStrip}
+						tabStripLeaving={showTabStrip && !wantsTabStrip}
+						allTabsOpen={allTabsOpen}
+						onAllTabsOpenChange={setAllTabsOpen}
+						showSidebarBadge={
+							!sidebarOpen &&
+							(showReadyCallout ||
+								whatsNewVersion !== null ||
+								telemetryConsent === "unset")
+						}
+						onNewTab={newTab}
+					>
+						{isFileOpen ? (
+							<FileInfoBar
+								scrollContainer={scrollContainerEl}
+								onNewTab={newTab}
+							/>
+						) : null}
+					</WindowTitleBar>
+				</div>
 			)}
-			{/* Compact windows anchor the sidebar overlay to the window instead. */}
-			<div className="relative -mt-px flex min-h-0 flex-1 overflow-hidden pt-px max-sm:static">
-				{/* Compact sidebar stays mounted while closed so it can slide out. */}
-				<div
+			{/* Compact workspaces anchor the sidebar overlay to the workspace root. */}
+			<div
+				className={`${compact ? "static" : "relative"} col-start-1 row-start-2 -mt-px flex min-h-0 min-w-0 flex-1 overflow-hidden pt-px`}
+			>
+				<SidebarVisibility
 					data-sidebar-overlay
-					aria-hidden={!sidebarOpen}
-					inert={!sidebarOpen}
-					className={`${sidebarOpen ? SIDEBAR_OVERLAY_SHOWN : SIDEBAR_OVERLAY_HIDDEN} ${SIDEBAR_OVERLAY}`}
+					onExited={leftPresence.onExited}
+					open={sidebarOpen}
+					overlay={compact}
+					side="left"
+					contentClassName={
+						compact ? "bg-sidebar shadow-overlay" : "bg-sidebar"
+					}
 				>
 					{compact ? <SidebarOverlayTitleRow /> : null}
 					<Sidebar
@@ -669,7 +727,7 @@ function App() {
 							) : undefined
 						}
 					/>
-				</div>
+				</SidebarVisibility>
 				<section
 					className={
 						terminalPosition === "right"
@@ -731,6 +789,13 @@ function App() {
 					<TerminalPanel />
 				</section>
 			</div>
+			{RightSidebar ? (
+				<RightSidebar
+					onExited={rightPresence.onExited}
+					fullHeight={!showTabStrip || compact}
+					onOpenSettings={openSkillsSettings}
+				/>
+			) : null}
 			<GlobalSearchPalette
 				open={searchOpen}
 				onOpenChange={changeSearchOpen}

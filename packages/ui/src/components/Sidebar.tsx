@@ -23,6 +23,7 @@ import {
 	type ReactNode,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import MingcuteAddLine from "~icons/mingcute/add-line";
 import MingcuteAzSortAscendingLettersLine from "~icons/mingcute/az-sort-ascending-letters-line";
@@ -49,6 +50,11 @@ import {
 } from "../lib/filePath";
 import { shouldShowFooterDivider } from "../lib/scrollOverflow";
 import { useCommandShortcut } from "../lib/shortcut";
+import {
+	getSidebarWidth,
+	MAX_SIDEBAR_WIDTH,
+	MIN_SIDEBAR_WIDTH,
+} from "../lib/sidebarWidth";
 import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
 import { ResizableSidebar } from "./ResizableSidebar";
@@ -363,9 +369,6 @@ const sidebarRowContentClass =
 	"flex min-w-0 flex-1 items-center gap-1 [padding-block:var(--row-pad-block)] [padding-inline-end:1.25rem] text-start text-[length:var(--font-size-sidebar)]";
 const sidebarRowActionButtonClass =
 	"inline-flex size-5 shrink-0 items-center justify-center rounded-sm border border-transparent bg-transparent text-current opacity-0 outline-hidden group-hover/sidebar-row:opacity-100 aria-expanded:opacity-100 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/40";
-const DEFAULT_SIDEBAR_WIDTH = 220;
-const MIN_SIDEBAR_WIDTH = 180;
-const MAX_SIDEBAR_WIDTH = 360;
 const DRAG_EXPAND_DELAY_MS = 500;
 const DRAG_CHIP_OFFSET = 2;
 const SEGMENT_DROP = "sidebar-drop:segment:";
@@ -1906,16 +1909,12 @@ export function SidebarFrame({
 	onCollapse?: () => void;
 	storageScope?: string | null;
 }) {
-	const widthStorageKey = sidebarWidthStorageKey(storageScope);
-	const [sidebarWidth, setSidebarWidth] = useState(() =>
-		readSidebarWidth(widthStorageKey),
+	const width = getSidebarWidth(storageScope);
+	const sidebarWidth = useSyncExternalStore(
+		width.subscribe,
+		width.get,
+		width.get,
 	);
-
-	const [previousWidthKey, setPreviousWidthKey] = useState(widthStorageKey);
-	if (previousWidthKey !== widthStorageKey) {
-		setPreviousWidthKey(widthStorageKey);
-		setSidebarWidth(readSidebarWidth(widthStorageKey));
-	}
 
 	return (
 		<ResizableSidebar
@@ -1924,14 +1923,16 @@ export function SidebarFrame({
 			width={sidebarWidth}
 			minWidth={MIN_SIDEBAR_WIDTH}
 			maxWidth={MAX_SIDEBAR_WIDTH}
-			onWidthChange={setSidebarWidth}
+			onWidthChange={width.set}
 			onCollapse={onCollapse}
-			onCommit={(width) => writeSidebarWidth(widthStorageKey, width)}
+			onCommit={width.commit}
 			data-sidebar-root
 			className="bg-sidebar"
 			style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
 		>
-			<style>{`:root { --sidebar-width: ${sidebarWidth}px; }`}</style>
+			<style
+				ref={(element) => (element ? width.commit : undefined)}
+			>{`:root { --sidebar-width: ${sidebarWidth}px; }`}</style>
 			{children}
 		</ResizableSidebar>
 	);
@@ -2549,33 +2550,6 @@ function FileRenameInput({
 			)}
 		</span>
 	);
-}
-
-function clampSidebarWidth(width: number) {
-	return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width));
-}
-
-function sidebarWidthStorageKey(storageScope?: string | null) {
-	return storageScope
-		? `hubble-sidebar-width:${storageScope}`
-		: "hubble-sidebar-width";
-}
-
-function readSidebarWidth(storageKey: string) {
-	if (typeof localStorage === "undefined") return DEFAULT_SIDEBAR_WIDTH;
-	try {
-		const value = Number.parseInt(localStorage.getItem(storageKey) ?? "", 10);
-		return Number.isFinite(value)
-			? clampSidebarWidth(value)
-			: DEFAULT_SIDEBAR_WIDTH;
-	} catch {
-		return DEFAULT_SIDEBAR_WIDTH;
-	}
-}
-
-function writeSidebarWidth(storageKey: string, width: number) {
-	if (typeof localStorage === "undefined") return;
-	localStorage.setItem(storageKey, String(clampSidebarWidth(width)));
 }
 
 function renameTargetExists(

@@ -6,8 +6,9 @@ import {
 	isEditableFile,
 	supportsSourceToggle,
 } from "../lib/filePath";
-import { isCompactWindow, subscribeCompactWindow } from "../lib/layout";
+import { isCompactWorkspace } from "../lib/layout";
 import { isVirtualPath } from "../lib/newTabPage";
+import { fileSidebarOpen } from "../lib/sidebarMachine";
 import {
 	getPendingRenameTarget,
 	handleExternalFileChange,
@@ -58,12 +59,10 @@ export function startDesktopRuntime() {
 		shortcutBindingsStore.subscribe((bindings) => {
 			void desktopApi.setShortcutBindings(bindings);
 		}),
-		subscribeCompactWindow(closeSidebarInCompactWindow),
 		trackFullscreen(signal),
 		trackUpdater(signal),
 		keepBlankTab(signal),
 	];
-	closeSidebarInCompactWindow();
 	void restoreLaunch(signal).catch((error) => {
 		if (!signal.aborted)
 			console.error("Failed to restore desktop session:", error);
@@ -72,10 +71,6 @@ export function startDesktopRuntime() {
 		controller.abort();
 		for (const unsubscribe of stop) unsubscribe();
 	};
-}
-
-function closeSidebarInCompactWindow() {
-	if (isCompactWindow()) setSidebarOpen(false);
 }
 
 async function restoreLaunch(signal: AbortSignal) {
@@ -94,7 +89,7 @@ async function restoreLaunch(signal: AbortSignal) {
 	if (signal.aborted) return;
 	if (workspace) {
 		await openWorkspace(workspace);
-		if (!signal.aborted && !isCompactWindow()) setSidebarOpen(true);
+		if (!signal.aborted && !isCompactWorkspace()) setSidebarOpen(true);
 		return;
 	}
 	await restoreTabs();
@@ -107,7 +102,9 @@ function readMenuState() {
 	return {
 		hasWorkspace,
 		isFolderViewOpen:
-			hasWorkspace && ui.sidebarOpen && ui.sidebarView === "folders",
+			hasWorkspace &&
+			fileSidebarOpen(ui.sidebars) &&
+			ui.sidebarView === "folders",
 		hasSourceViewOpen: !!currentPath && supportsSourceToggle(currentPath),
 		isSourceMode: document.viewMode === "source",
 		canGoBack: canGoBack(),
