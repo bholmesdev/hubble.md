@@ -55,6 +55,7 @@ async function setup() {
 }
 it("preserves the draft and interleaves highlights through recognition revisions", async () => {
 	const app = await setup();
+	app.chatConnection.set({ ...app.chatConnection.get(), sending: true });
 	app.updateTabChat(app.tabId, (chat) => ({
 		...chat,
 		draft: "Existing draft.",

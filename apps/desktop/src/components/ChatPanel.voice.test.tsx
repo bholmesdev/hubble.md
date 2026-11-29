@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { createDesktopApi, loadStoreActions } from "../store/testUtils";
 
-it("returns the composer to editable review when dictation stops", async () => {
+it("shows Send for a follow-up draft and restores editable review after dictation", async () => {
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 	const browser = window;
 	const api = Object.assign(createDesktopApi(), { platform: "darwin" });
@@ -19,11 +19,13 @@ it("returns the composer to editable review when dictation stops", async () => {
 	const { openSidebar } = await import("../lib/layout");
 	const { chatConnection } = await import("../store/chatConnection");
 	const { voice } = await import("../store/voice");
+	const { updateTabChat } = await import("../store/tabChat");
 	const { ChatPanel } = await import("./ChatPanel");
 	chatConnection.set({
 		...chatConnection.get(),
 		account: { connected: true, sharing: true, label: "Test", expiresAt: null },
 		models: [{ slug: "model", name: "Model" }],
+		sending: true,
 	});
 	openSidebar("right");
 	const recording = {
@@ -33,7 +35,6 @@ it("returns the composer to editable review when dictation stops", async () => {
 		revision: chatConnection.get().revision,
 		status: "listening" as const,
 	};
-	voice.set(recording);
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -41,6 +42,26 @@ it("returns the composer to editable review when dictation stops", async () => {
 		await act(async () =>
 			root.render(<ChatPanel fullHeight={false} onOpenSettings={() => {}} />),
 		);
+		const button = (label: string) =>
+			host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+		expect(button("Record message")?.disabled).toBe(false);
+		expect(button("Stop response")).not.toBeNull();
+		await act(async () => {
+			updateTabChat(tabId, (chat) => ({ ...chat, draft: "Follow-up" }));
+		});
+		expect(button("Stop response")).toBeNull();
+		expect(button("Send message")?.disabled).toBe(true);
+		await act(async () => {
+			updateTabChat(tabId, (chat) => ({ ...chat, draft: "" }));
+			voice.set(recording);
+		});
+		expect(button("Stop response")).toBeNull();
+		expect(button("Send message")?.disabled).toBe(true);
+		await act(async () => {
+			chatConnection.set({ ...chatConnection.get(), sending: false });
+		});
+		expect(button("Send message")?.disabled).toBe(false);
+
 		expect(host.querySelector('[aria-label="Stop recording"]')).not.toBeNull();
 		expect(
 			host.querySelector('[role="textbox"]')?.getAttribute("contenteditable"),

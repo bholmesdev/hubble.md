@@ -106,7 +106,10 @@ export function ChatPanel({
 	const model = models.some((item) => item.slug === chat.model)
 		? chat.model
 		: (models[0]?.slug ?? "");
+	const hasDraft = Boolean(chat.draft.trim());
+	const showStopResponse = connection.sending && !hasDraft && !transcribing;
 	const send = () => {
+		if (connection.sending) return;
 		if (transcribing) sendVoice(model);
 		else void sendChat(tabId, model);
 	};
@@ -356,7 +359,7 @@ export function ChatPanel({
 								{recordingHere && recording.status === "listening" ? (
 									<VoiceMeter />
 								) : null}
-								{desktopApi.platform === "darwin" && !connection.sending ? (
+								{desktopApi.platform === "darwin" ? (
 									<Button
 										variant="ghost"
 										size="icon-sm"
@@ -380,9 +383,15 @@ export function ChatPanel({
 										)}
 									</Button>
 								) : null}
-								{connection.sending ? (
-									<Button size="sm" variant="outline" onClick={stopChat}>
-										Stop
+								{showStopResponse ? (
+									<Button
+										size="icon-sm"
+										variant="outline"
+										aria-label="Stop response"
+										title="Stop response"
+										onClick={stopChat}
+									>
+										<MingcuteStopFill aria-hidden="true" className="size-4" />
 									</Button>
 								) : (
 									<Button
@@ -390,7 +399,8 @@ export function ChatPanel({
 										aria-label="Send message"
 										title="Send message"
 										disabled={
-											(!chat.draft.trim() && !transcribing) ||
+											connection.sending ||
+											(!hasDraft && !transcribing) ||
 											!model ||
 											!fileReady ||
 											busy ||
