@@ -305,160 +305,162 @@ export function ChatPanel({
 							))}
 						</div>
 					</div>
-					<div className="relative mx-auto w-full max-w-(--chat-content-width) shrink-0 space-y-2 px-4 pb-3 pt-2 before:pointer-events-none before:absolute before:inset-x-4 before:top-0 before:border-t before:border-border">
-						{alert ? (
-							<p
-								role="alert"
-								className={`text-xs ${atChatLimit ? "text-muted-foreground" : "text-destructive"}`}
-							>
-								{alert}
-								{atChatLimit ? (
-									<>
-										{" "}
-										<button
-											type="button"
-											className="cursor-pointer whitespace-nowrap underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-											disabled={newChatDisabled}
-											onClick={startNewChat}
-										>
-											Start new chat
-										</button>
-									</>
-								) : null}
-							</p>
-						) : null}
-						{recordingHere &&
-						(recording.status === "error" ||
-							recording.status === "starting" ||
-							recording.status === "stopping") ? (
-							<p
-								className="text-xs text-muted-foreground"
-								role={recording.status === "error" ? "alert" : "status"}
-							>
-								{recording.status === "starting"
-									? "Starting…"
-									: recording.status === "stopping"
-										? "Finishing transcript…"
-										: recording.error}
-							</p>
-						) : null}
-						{!models.length && !busy ? (
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() => void refreshChatConnection()}
-							>
-								Try again
-							</Button>
-						) : null}
-						{!fileReady && doc.status === "error" ? (
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={() => void loadPath(tab.path)}
-							>
-								Try opening file again
-							</Button>
-						) : null}
-						<ChatAttachments
-							attachments={attachments.filter(
-								(item) => item.offset === undefined,
-							)}
-							onRemove={removeAttachment}
-						/>
-						<ChatComposer
-							readOnly={transcribing}
-							placeholder={transcribing ? "Recording..." : "Let's discuss..."}
-							attachments={attachments}
-							onReveal={revealSelection}
-							key={tabId}
-							text={chat.draft}
-							onEdit={(draft, attachments) =>
-								updateTabChat(tabId, (current) => ({
-									...current,
-									draft,
-									attachments,
-								}))
-							}
-							onSend={send}
-						/>
-						<div className="flex items-center gap-3">
-							<ChatModelPicker
-								active={open}
-								models={models}
-								value={model}
-								disabled={
-									connection.sending || busy || !models.length || transcribing
-								}
-								onValueChange={(model) =>
-									updateTabChat(tabId, (current) => ({ ...current, model }))
-								}
-							/>
-							{error || (!models.length && !busy) ? (
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									aria-label="Chat settings"
-									title="Chat settings"
-									onClick={onOpenSettings}
+					<div className="shrink-0 border-t border-border">
+						<div className="mx-auto w-full max-w-(--chat-content-width) space-y-2 px-4 pb-3 pt-2">
+							{alert ? (
+								<p
+									role="alert"
+									className={`text-xs ${atChatLimit ? "text-muted-foreground" : "text-destructive"}`}
 								>
-									···
+									{alert}
+									{atChatLimit ? (
+										<>
+											{" "}
+											<button
+												type="button"
+												className="cursor-pointer whitespace-nowrap underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+												disabled={newChatDisabled}
+												onClick={startNewChat}
+											>
+												Start new chat
+											</button>
+										</>
+									) : null}
+								</p>
+							) : null}
+							{recordingHere &&
+							(recording.status === "error" ||
+								recording.status === "starting" ||
+								recording.status === "stopping") ? (
+								<p
+									className="text-xs text-muted-foreground"
+									role={recording.status === "error" ? "alert" : "status"}
+								>
+									{recording.status === "starting"
+										? "Starting…"
+										: recording.status === "stopping"
+											? "Finishing transcript…"
+											: recording.error}
+								</p>
+							) : null}
+							{!models.length && !busy ? (
+								<Button
+									variant="outline"
+									size="sm"
+									onClick={() => void refreshChatConnection()}
+								>
+									Try again
 								</Button>
 							) : null}
-							<div className="ms-auto flex items-center gap-2">
-								{recordingHere && recording.status === "listening" ? (
-									<VoiceMeter />
-								) : null}
-								{desktopApi.platform === "darwin" ? (
+							{!fileReady && doc.status === "error" ? (
+								<Button
+									variant="ghost"
+									size="sm"
+									onClick={() => void loadPath(tab.path)}
+								>
+									Try opening file again
+								</Button>
+							) : null}
+							<ChatAttachments
+								attachments={attachments.filter(
+									(item) => item.offset === undefined,
+								)}
+								onRemove={removeAttachment}
+							/>
+							<ChatComposer
+								readOnly={transcribing}
+								placeholder={transcribing ? "Recording..." : "Let's discuss..."}
+								attachments={attachments}
+								onReveal={revealSelection}
+								key={tabId}
+								text={chat.draft}
+								onEdit={(draft, attachments) =>
+									updateTabChat(tabId, (current) => ({
+										...current,
+										draft,
+										attachments,
+									}))
+								}
+								onSend={send}
+							/>
+							<div className="flex items-center gap-3">
+								<ChatModelPicker
+									active={open}
+									models={models}
+									value={model}
+									disabled={
+										connection.sending || busy || !models.length || transcribing
+									}
+									onValueChange={(model) =>
+										updateTabChat(tabId, (current) => ({ ...current, model }))
+									}
+								/>
+								{error || (!models.length && !busy) ? (
 									<Button
 										variant="ghost"
 										size="icon-sm"
-										aria-label={
-											transcribing ? "Stop recording" : "Record message"
-										}
-										title={transcribing ? "Stop recording" : "Record message"}
-										disabled={
-											busy ||
-											session.checking ||
-											recording?.status === "stopping"
-										}
-										onClick={() =>
-											transcribing ? stopVoice() : void startVoice(tabId)
-										}
+										aria-label="Chat settings"
+										title="Chat settings"
+										onClick={onOpenSettings}
 									>
-										{transcribing ? (
-											<MingcuteStopFill className="size-4 text-destructive" />
-										) : (
-											<MingcuteMicLine className="size-4" />
-										)}
+										···
 									</Button>
 								) : null}
-								{showStopResponse ? (
-									<Button
-										size="icon-sm"
-										aria-label="Stop response"
-										title="Stop response"
-										onClick={stopChat}
-									>
-										<MingcuteStopFill aria-hidden="true" className="size-4" />
-									</Button>
-								) : (
-									<Button
-										size="icon-sm"
-										aria-label="Send message"
-										title="Send message"
-										disabled={
-											(!hasDraft && !transcribing) ||
-											!model ||
-											!fileReady ||
-											busy ||
-											session.checking
-										}
-										onClick={send}
-									>
-										<SendArrow />
-									</Button>
-								)}
+								<div className="ms-auto flex items-center gap-2">
+									{recordingHere && recording.status === "listening" ? (
+										<VoiceMeter />
+									) : null}
+									{desktopApi.platform === "darwin" ? (
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label={
+												transcribing ? "Stop recording" : "Record message"
+											}
+											title={transcribing ? "Stop recording" : "Record message"}
+											disabled={
+												busy ||
+												session.checking ||
+												recording?.status === "stopping"
+											}
+											onClick={() =>
+												transcribing ? stopVoice() : void startVoice(tabId)
+											}
+										>
+											{transcribing ? (
+												<MingcuteStopFill className="size-4 text-destructive" />
+											) : (
+												<MingcuteMicLine className="size-4" />
+											)}
+										</Button>
+									) : null}
+									{showStopResponse ? (
+										<Button
+											size="icon-sm"
+											aria-label="Stop response"
+											title="Stop response"
+											onClick={stopChat}
+										>
+											<MingcuteStopFill aria-hidden="true" className="size-4" />
+										</Button>
+									) : (
+										<Button
+											size="icon-sm"
+											aria-label="Send message"
+											title="Send message"
+											disabled={
+												(!hasDraft && !transcribing) ||
+												!model ||
+												!fileReady ||
+												busy ||
+												session.checking
+											}
+											onClick={send}
+										>
+											<SendArrow />
+										</Button>
+									)}
+								</div>
 							</div>
 						</div>
 					</div>
