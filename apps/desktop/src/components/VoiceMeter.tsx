@@ -9,7 +9,7 @@ export function VoiceMeter() {
 			aria-hidden="true"
 			className="flex h-7 w-5 items-center justify-center gap-0.5 text-muted-foreground"
 		>
-			{[7, 20, 9].map((range, index) => (
+			{[6, 16, 8].map((range, index) => (
 				<span
 					key={range}
 					className="w-1 shrink-0 rounded-[2px] bg-current transition-[height] duration-200 ease-out motion-reduce:transition-none"
