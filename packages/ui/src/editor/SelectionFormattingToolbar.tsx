@@ -117,6 +117,11 @@ const COMMENT_ACTION: ToolbarAction = {
 	label: "Comment",
 	icon: MingcuteChat3Line,
 };
+const ATTACH_ACTION: ToolbarAction = {
+	kind: "attach",
+	label: "Attach to Chat",
+	icon: MingcuteAttachmentLine,
+};
 const ACTION_GROUPS = [INLINE_ACTIONS, HEADING_ACTIONS, BLOCK_ACTIONS] as const;
 const TOOLBAR_EDGE_GAP = 16;
 const TOOLBAR_FRAME_WIDTH = 10;
@@ -126,7 +131,7 @@ const TOOLBAR_SEPARATOR_WIDTH = 5;
 
 type ActionGroups = readonly (readonly ToolbarAction[])[];
 
-// The bar floats, so it never shrinks on its own. Keep Comment in place and
+// The bar floats, so it never shrinks on its own. Keep comment and attachment controls in place and
 // drop formatting actions from the right until the bar fits.
 function fittingGroups(
 	width: number,
@@ -140,15 +145,7 @@ function fittingGroups(
 				? [
 						[
 							...(hasComment ? [COMMENT_ACTION] : []),
-							...(hasAttach
-								? [
-										{
-											kind: "attach" as const,
-											label: "Attach to Chat",
-											icon: MingcuteAttachmentLine,
-										},
-									]
-								: []),
+							...(hasAttach ? [ATTACH_ACTION] : []),
 						],
 					]
 				: []),

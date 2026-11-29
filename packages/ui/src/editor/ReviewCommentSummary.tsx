@@ -126,7 +126,6 @@ export function ReviewCommentSummary({
 											<ReviewCommentList
 												canAttach={canAttach}
 												threads={visible}
-												onMessage={onMessage}
 												onCommand={(kind, id) => {
 													// Opening jumps to the thread in the document, so the
 													// list has done its job and gets out of the way.

@@ -37,7 +37,6 @@ export function ReviewCommentList({
 	canAttach?: boolean;
 	threads: ReviewThread[];
 	onCommand: (kind: ReviewThreadCommand["kind"], id: string) => void;
-	onMessage?: (message: string, type: "success" | "error") => void;
 }) {
 	const listRef = useRef<HTMLDivElement>(null);
 	const [cell, setCell] = useState<Cell>({ row: 0, col: 0 });

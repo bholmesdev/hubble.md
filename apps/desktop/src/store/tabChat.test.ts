@@ -88,7 +88,21 @@ it("keeps duplicate file tabs and independent chats through navigation and resta
 	await app.openWorkspace("/notes");
 	await app.loadPath("/notes/a.md");
 	const first = app.current().id;
-	const firstChat = app.setConversation("A");
+	const firstChat = {
+		...app.setConversation("A"),
+		attachments: [
+			{
+				id: "pending",
+				kind: "selection" as const,
+				path: "/notes/a.md",
+				text: "Saved passage",
+				offset: 3,
+				source: { from: 1, to: 14, text: "Saved passage" },
+			},
+		],
+	};
+	const { updateTabChat } = await import("./tabChat");
+	updateTabChat(first, () => firstChat);
 	await app.openTabForPath("/notes/b.md");
 	const second = app.current().id;
 	const secondChat = app.setConversation("B");
