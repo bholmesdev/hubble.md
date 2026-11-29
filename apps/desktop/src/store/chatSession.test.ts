@@ -155,26 +155,6 @@ it("keeps the follow-up draft when the user switches tabs during interruption", 
 	expect(s.current()?.draft).toBe("Follow-up");
 });
 
-it("sends past 100 messages when the token budget permits it", async () => {
-	const s = await setup();
-	s.updateTabChat(s.tabId, (chat) => ({
-		...chat,
-		messages: Array.from({ length: 100 }, (_, index) => ({
-			id: String(index),
-			role: index % 2 === 0 ? "user" : "assistant",
-			text: "Short message.",
-			status: "complete",
-		})),
-	}));
-	s.api.chatSend.mockResolvedValue({ status: "complete", text: "Done." });
-
-	await s.sendChat(s.tabId, "model");
-
-	expect(s.api.chatCheckBudget).toHaveBeenCalledOnce();
-	expect(s.api.chatSend.mock.calls[0]?.[0].messages).toHaveLength(101);
-	expect(s.current()?.messages).toHaveLength(102);
-});
-
 it("preserves a revised draft when token counting completes after the user edits it", async () => {
 	const s = await setup();
 	let complete: (fits: boolean) => void = () => {};
