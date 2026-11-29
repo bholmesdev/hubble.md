@@ -1,5 +1,12 @@
-import type { ChatConversation } from "@hubble.md/chat";
+import {
+	CHAT_TEXT_LIMIT,
+	type ChatAttachment,
+	type ChatConversation,
+	chatAttachmentSchema,
+} from "@hubble.md/chat";
+import { store } from "@simplestack/store";
 import { openSidebar, toggleSidebar } from "../lib/layout";
+import { chatConnection } from "./chatConnection";
 import { appStore } from "./state";
 import { tabsStore } from "./tabStore";
 import type { TabId } from "./tabs";
@@ -57,4 +64,54 @@ export function clearChats() {
 			]),
 		),
 	}));
+}
+
+export const chatSelection = store<(ChatAttachment & { tabId: TabId }) | null>(
+	null,
+);
+
+export function attachToChat(
+	input: Omit<ChatAttachment, "id">,
+	repeat = false,
+) {
+	if (
+		!chatConnection.get().account?.connected ||
+		!chatConnection.get().account?.sharing
+	) {
+		openChatPanel();
+		return false;
+	}
+	const id = tabsStore.get().activeTabId;
+	const inline = input.kind === "selection";
+	const attachment = chatAttachmentSchema.safeParse({
+		...input,
+		...(inline
+			? { offset: tabsStore.get().byId[id ?? ""]?.chat?.draft.length ?? 0 }
+			: {}),
+		id: crypto.randomUUID(),
+	});
+	if (!id || !attachment.success) return false;
+	const pending = tabsStore.get().byId[id].chat?.attachments ?? [];
+	const match =
+		!repeat &&
+		pending.find(
+			(item) =>
+				item.kind === input.kind &&
+				item.path === input.path &&
+				(input.kind === "thread"
+					? item.threadId === input.threadId
+					: item.text === input.text),
+		);
+	if (!match && pending.length >= 20) return false;
+	const next = match
+		? pending.map((item) =>
+				item.id === match.id
+					? { ...attachment.data, id: match.id, offset: match.offset }
+					: item,
+			)
+		: [...pending, attachment.data];
+	if (JSON.stringify(next).length > CHAT_TEXT_LIMIT) return false;
+	updateTabChat(id, (chat) => ({ ...chat, attachments: next }));
+	openChatPanel();
+	return true;
 }

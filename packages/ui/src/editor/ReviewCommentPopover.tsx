@@ -20,17 +20,16 @@ import {
 	useState,
 } from "react";
 import MingcuteArrowUpLine from "~icons/mingcute/arrow-up-line";
+import MingcuteAttachmentLine from "~icons/mingcute/attachment-line";
 import MingcuteCheckCircleFill from "~icons/mingcute/check-circle-fill";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
-import MingcuteCopy2Line from "~icons/mingcute/copy-2-line";
 import MingcuteDelete2Line from "~icons/mingcute/delete-2-line";
 import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
+import type { EditorAttachment } from "./attachments";
 import { editorFloatingReference } from "./editorFloatingReference";
 import { ReviewCommentGutter } from "./ReviewCommentGutter";
 import {
-	buildReviewAgentPrompt,
-	copyAgentPrompt,
 	deleteComment,
 	REVIEW_THREAD_COMMAND_EVENT,
 	type ReviewComment,
@@ -251,6 +250,7 @@ export function ReviewCommentPopover({
 	viewportRef,
 	onMessage,
 	onThreadsChange,
+	onAttach,
 }: {
 	editor: Editor | null;
 	filePath: string;
@@ -259,6 +259,7 @@ export function ReviewCommentPopover({
 	onMessage?: (message: string, type: "success" | "error") => void;
 	/** Publishes the document's threads as plain data, so the toolbar can list
 	 * them without walking the document again or holding the editor. */
+	onAttach?: (attachment: EditorAttachment) => void;
 	onThreadsChange?: (threads: ReviewThread[]) => void;
 }) {
 	const comments =
@@ -386,6 +387,33 @@ export function ReviewCommentPopover({
 		},
 	}));
 
+	const close = () => {
+		setOpen(false);
+		setActiveComment(null);
+	};
+
+	const attachThread = (comment: ReviewComment) => {
+		if (!editor || !onAttach) return;
+		onAttach({
+			kind: "thread",
+			path: filePath,
+			text: editor.state.doc.textBetween(comment.from, comment.to, "\n"),
+			threadId: comment.id,
+			comments: [
+				{
+					author:
+						comment.attrs.metadata?.author === "agent" ? "agent" : "human",
+					body: comment.attrs.body ?? "",
+				},
+				...(comment.attrs.replies ?? []).map((reply) => ({
+					author: reply.author ?? "human",
+					body: reply.body,
+				})),
+			],
+		});
+		close();
+	};
+
 	// Commands arrive from the toolbar's list, which knows ids but not positions.
 	useEventListener(
 		!editor ? null : "window",
@@ -397,6 +425,10 @@ export function ReviewCommentPopover({
 			if (!comment) return;
 			if (kind === "toggleResolved") {
 				setCommentResolved(editor, comment, comment.attrs.resolved !== true);
+				return;
+			}
+			if (kind === "attach") {
+				attachThread(comment);
 				return;
 			}
 			if (kind === "delete") {
@@ -471,11 +503,6 @@ export function ReviewCommentPopover({
 			stop();
 			popoverRef.current = null;
 		};
-	};
-
-	const close = () => {
-		setOpen(false);
-		setActiveComment(null);
 	};
 
 	useEventListener(
@@ -573,14 +600,6 @@ export function ReviewCommentPopover({
 		close();
 	};
 
-	const copyThreadPrompt = () => {
-		if (!activeComment) return;
-		void copyAgentPrompt(
-			buildReviewAgentPrompt({ filePath, commentId: activeComment.id }),
-			onMessage,
-		);
-	};
-
 	if (!editor) return null;
 
 	return (
@@ -641,17 +660,21 @@ export function ReviewCommentPopover({
 											<MingcuteCheckLine />
 										)}
 									</Button>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon-xs"
-										data-review-copy-agent-prompt
-										aria-label="Copy agent prompt"
-										title="Copy a prompt asking an agent to address this comment"
-										onClick={copyThreadPrompt}
-									>
-										<MingcuteCopy2Line />
-									</Button>
+									{onAttach && (
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-xs"
+											data-review-attach
+											aria-label="Attach to Chat"
+											title="Attach to Chat"
+											onClick={() =>
+												activeComment && attachThread(activeComment)
+											}
+										>
+											<MingcuteAttachmentLine />
+										</Button>
+									)}
 									<Button
 										type="button"
 										variant="ghost"

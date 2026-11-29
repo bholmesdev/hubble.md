@@ -9,6 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import MingcuteAttachmentLine from "~icons/mingcute/attachment-line";
 import MingcuteBoldLine from "~icons/mingcute/bold-line";
 import MingcuteChat3Line from "~icons/mingcute/chat-3-line";
 import MingcuteHeading1Line from "~icons/mingcute/heading-1-line";
@@ -39,7 +40,7 @@ type ToolbarPosition = {
 };
 
 type ToolbarAction = {
-	kind: FormatCommandKind | "comment";
+	kind: FormatCommandKind | "comment" | "attach";
 	label: string;
 	shortcut?: string;
 	icon: ComponentType<{ className?: string }>;
@@ -127,11 +128,30 @@ type ActionGroups = readonly (readonly ToolbarAction[])[];
 
 // The bar floats, so it never shrinks on its own. Keep Comment in place and
 // drop formatting actions from the right until the bar fits.
-function fittingGroups(width: number, hasComment: boolean): ActionGroups {
+function fittingGroups(
+	width: number,
+	hasComment: boolean,
+	hasAttach: boolean,
+): ActionGroups {
 	for (let count = countActions(ACTION_GROUPS); count >= 0; count -= 1) {
 		const shown = [
 			...takeActions(ACTION_GROUPS, count),
-			...(hasComment ? [[COMMENT_ACTION]] : []),
+			...(hasComment || hasAttach
+				? [
+						[
+							...(hasComment ? [COMMENT_ACTION] : []),
+							...(hasAttach
+								? [
+										{
+											kind: "attach" as const,
+											label: "Attach to Chat",
+											icon: MingcuteAttachmentLine,
+										},
+									]
+								: []),
+						],
+					]
+				: []),
 		];
 		if (toolbarWidth(shown) <= width - TOOLBAR_EDGE_GAP) return shown;
 	}
@@ -186,10 +206,12 @@ export function SelectionFormattingToolbar({
 	editor,
 	viewport,
 	onComment,
+	onAttach,
 }: {
 	editor: Editor | null;
 	viewport: HTMLDivElement | null;
 	onComment?: () => void;
+	onAttach?: () => void;
 }) {
 	const [position, setPosition] = useState<ToolbarPosition | null>(null);
 	// Scale from the edge facing the selection, like Base UI popups do via
@@ -205,7 +227,11 @@ export function SelectionFormattingToolbar({
 	const [, setRevision] = useState(0);
 	// Show everything until the viewport has been measured.
 	const [viewportWidth, setViewportWidth] = useState(Number.POSITIVE_INFINITY);
-	const shownGroups = fittingGroups(viewportWidth, Boolean(onComment));
+	const shownGroups = fittingGroups(
+		viewportWidth,
+		Boolean(onComment),
+		Boolean(onAttach),
+	);
 	const openRef = useRef(false);
 
 	useElementMeasurement(
@@ -412,6 +438,7 @@ export function SelectionFormattingToolbar({
 							editor={editor}
 							action={action}
 							onComment={onComment}
+							onAttach={onAttach}
 						/>
 					))}
 				</div>
@@ -441,14 +468,18 @@ function ToolbarButton({
 	editor,
 	action,
 	onComment,
+	onAttach,
 }: {
 	editor: Editor;
 	action: ToolbarAction;
 	onComment?: () => void;
+	onAttach?: () => void;
 }) {
 	const Icon = action.icon;
 	const active =
-		action.kind !== "comment" && isFormatActive(editor, action.kind);
+		action.kind !== "comment" &&
+		action.kind !== "attach" &&
+		isFormatActive(editor, action.kind);
 	const title = action.shortcut
 		? `${action.label} (${action.shortcut})`
 		: action.label;
@@ -458,7 +489,11 @@ function ToolbarButton({
 			variant="ghost"
 			size="icon-sm"
 			aria-label={action.label}
-			aria-pressed={action.kind === "comment" ? undefined : active}
+			aria-pressed={
+				action.kind === "comment" || action.kind === "attach"
+					? undefined
+					: active
+			}
 			title={title}
 			className={cn(
 				"text-muted-foreground",
@@ -469,7 +504,9 @@ function ToolbarButton({
 			onClick={() =>
 				action.kind === "comment"
 					? onComment?.()
-					: applyFormatCommand(editor, action.kind)
+					: action.kind === "attach"
+						? onAttach?.()
+						: applyFormatCommand(editor, action.kind)
 			}
 		>
 			<Icon className="size-4" />

@@ -135,3 +135,35 @@ it("keeps duplicate file tabs and independent chats through navigation and resta
 	expect(restored.tabsStore.get().byId[reopened ?? ""].chat).toBeUndefined();
 	expect(restored.tabsStore.get().byId[first].chat).toEqual(firstChat);
 });
+
+it("opens Chat without creating context while signed out, then attaches to the current tab", async () => {
+	const app = await setup();
+	await app.loadPath("/notes/a.md");
+	const { attachToChat } = await import("./tabChat");
+	const { chatConnection } = await import("./chatConnection");
+	const { closeSidebar } = await import("../lib/layout");
+	closeSidebar("right");
+	const quote = {
+		kind: "selection" as const,
+		path: "/notes/a.md",
+		text: "A quote",
+		source: { from: 1, to: 8, text: "A quote" },
+	};
+	expect(attachToChat(quote)).toBe(false);
+	expect(app.current().chat).toBeUndefined();
+	const { sidebarsStore } = await import("./state");
+	const { rightSidebarOpen } = await import("../lib/sidebarMachine");
+	expect(rightSidebarOpen(sidebarsStore.get())).toBe(true);
+	chatConnection.set({
+		...chatConnection.get(),
+		account: { connected: true, sharing: true, label: "user", expiresAt: null },
+	});
+	app.setConversation("A");
+	expect(attachToChat(quote)).toBe(true);
+	expect(attachToChat(quote)).toBe(true);
+	expect(app.current().chat?.attachments).toMatchObject([
+		{ ...quote, offset: "Draft A".length },
+	]);
+	await app.openTabForPath("/notes/b.md");
+	expect(app.current().chat).toBeUndefined();
+});

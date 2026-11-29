@@ -108,6 +108,7 @@ export function FileInfoBar({
 		currentPath && hasMarkdownExtension(currentPath)
 			? {
 					filePath: currentPath,
+					canAttach: true,
 					threads: reviewThreads,
 					onCommand: commandReviewThread,
 					onMessage: (message, kind) =>

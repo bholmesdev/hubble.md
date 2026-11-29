@@ -29,6 +29,7 @@ const EMPTY_LABEL: Record<Filter, string> = {
 
 export type ReviewCommentSummaryProps = {
 	filePath: string;
+	canAttach?: boolean;
 	threads: ReviewThread[];
 	onCommand: (kind: ReviewThreadCommand["kind"], id: string) => void;
 	onMessage?: (message: string, type: "success" | "error") => void;
@@ -42,6 +43,7 @@ export type ReviewCommentSummaryProps = {
  * toolbar without holding the editor. */
 export function ReviewCommentSummary({
 	filePath,
+	canAttach,
 	threads,
 	onCommand,
 	onMessage,
@@ -122,13 +124,14 @@ export function ReviewCommentSummary({
 											</p>
 										) : (
 											<ReviewCommentList
-												filePath={filePath}
+												canAttach={canAttach}
 												threads={visible}
 												onMessage={onMessage}
 												onCommand={(kind, id) => {
 													// Opening jumps to the thread in the document, so the
 													// list has done its job and gets out of the way.
-													if (kind === "open") setOpen(false);
+													if (kind === "open" || kind === "attach")
+														setOpen(false);
 													onCommand(kind, id);
 												}}
 											/>

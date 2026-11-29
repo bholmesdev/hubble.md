@@ -143,6 +143,7 @@ import {
 	workspacePathStore,
 	workspaceStore,
 } from "./store/state";
+import { attachToChat, chatSelection } from "./store/tabChat";
 import { tabsStore } from "./store/tabStore";
 import { showTabStripStore } from "./store/tabStripTransition";
 import { isDarkTheme, subscribeTheme } from "./theme";
@@ -1027,6 +1028,7 @@ function MarkdownEditor({
 	spellcheckStatus?: SpellcheckStatus | null;
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
 }) {
+	const selection = useStoreValue(chatSelection);
 	const workspace = useStoreValue(workspaceStore);
 	const getPath = () => viewerStore.get().currentPath ?? path;
 	// External-only files stay out of autocomplete; explicit links still work.
@@ -1068,6 +1070,19 @@ function MarkdownEditor({
 	};
 	return (
 		<EditorView
+			attachmentToReveal={
+				selection?.path === path &&
+				selection.tabId === tabsStore.get().activeTabId
+					? selection
+					: undefined
+			}
+			onAttachmentRevealed={(success) => {
+				chatSelection.set(null);
+				if (!success) toast.error("This selection has changed or was removed.");
+			}}
+			onAttach={(attachment) => {
+				void attachToChat(attachment);
+			}}
 			path={path}
 			documentId={documentId}
 			preserveHistoryOnUpdate={documentId !== path}
