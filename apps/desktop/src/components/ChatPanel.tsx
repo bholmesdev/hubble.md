@@ -4,7 +4,9 @@ import { Button, useCommandShortcutLabel } from "@hubble.md/ui";
 import { useStoreValue } from "@simplestack/store/react";
 import { useRef, useState } from "react";
 import MingcuteEditLine from "~icons/mingcute/edit-line";
+import MingcuteMicLine from "~icons/mingcute/mic-line";
 import MingcuteSidebarRightLine from "~icons/mingcute/sidebar-right-line";
+import MingcuteStopFill from "~icons/mingcute/stop-fill";
 import { desktopApi } from "../desktopApi";
 import { isEditableFile } from "../lib/filePath";
 import { closeSidebar } from "../lib/layout";
@@ -28,6 +30,13 @@ import {
 	updateTabChat,
 } from "../store/tabChat";
 import { tabsStore } from "../store/tabStore";
+import {
+	isRecording,
+	sendVoice,
+	startVoice,
+	stopVoice,
+	voice,
+} from "../store/voice";
 import { ChatAttachments } from "./ChatAttachments";
 import { ChatComposer } from "./ChatComposer";
 import { ChatConnectionControls } from "./ChatConnectionControls";
@@ -37,6 +46,7 @@ import { ChatReply } from "./ChatReply";
 import { ChatTranscript } from "./ChatTranscript";
 import { RightSidebarFrame } from "./RightSidebarFrame";
 import { SendArrow } from "./SendArrow";
+import { VoiceMeter } from "./VoiceMeter";
 
 export function ChatPanel({
 	onExited,
@@ -55,6 +65,11 @@ export function ChatPanel({
 	const attachments = chat.attachments ?? [];
 	const connection = useStoreValue(chatConnection);
 	const session = useStoreValue(chatSession);
+	const recording = useStoreValue(voice);
+	const recordingHere =
+		recording?.tabId === tabId &&
+		recording.workspace === workspacePathStore.get();
+	const transcribing = recordingHere && isRecording();
 	const doc = useStoreValue(viewerStore);
 	const workspace = useStoreValue(workspacePathStore);
 	const transcript = useRef<{
@@ -91,7 +106,10 @@ export function ChatPanel({
 	const model = models.some((item) => item.slug === chat.model)
 		? chat.model
 		: (models[0]?.slug ?? "");
-	const send = () => void sendChat(tabId, model);
+	const send = () => {
+		if (transcribing) sendVoice(model);
+		else void sendChat(tabId, model);
+	};
 	const revealSelection = (attachment: ChatAttachment) => {
 		void attempt(async () => {
 			if (viewerStore.get().currentPath !== attachment.path)
@@ -169,7 +187,7 @@ export function ChatPanel({
 					size="icon-sm"
 					aria-label="New chat"
 					title="New chat"
-					disabled={!ready || connection.sending}
+					disabled={!ready || connection.sending || transcribing}
 					onClick={() => {
 						updateTabChat(tabId, () => ({ ...EMPTY_CHAT, model }));
 						chatSession.set({ ...chatSession.get(), error: null });
@@ -256,6 +274,21 @@ export function ChatPanel({
 								{session.error || error}
 							</p>
 						) : null}
+						{recordingHere &&
+						(recording.status === "error" ||
+							recording.status === "starting" ||
+							recording.status === "stopping") ? (
+							<p
+								className="text-xs text-muted-foreground"
+								role={recording.status === "error" ? "alert" : "status"}
+							>
+								{recording.status === "starting"
+									? "Starting…"
+									: recording.status === "stopping"
+										? "Finishing transcript…"
+										: recording.error}
+							</p>
+						) : null}
 						{!models.length && !busy ? (
 							<Button
 								variant="outline"
@@ -281,6 +314,8 @@ export function ChatPanel({
 							onRemove={removeAttachment}
 						/>
 						<ChatComposer
+							readOnly={transcribing}
+							placeholder={transcribing ? "Recording..." : "Let's discuss..."}
 							attachments={attachments}
 							onReveal={revealSelection}
 							key={tabId}
@@ -299,7 +334,9 @@ export function ChatPanel({
 								active={open}
 								models={models}
 								value={model}
-								disabled={connection.sending || busy || !models.length}
+								disabled={
+									connection.sending || busy || !models.length || transcribing
+								}
 								onValueChange={(model) =>
 									updateTabChat(tabId, (current) => ({ ...current, model }))
 								}
@@ -315,7 +352,34 @@ export function ChatPanel({
 									···
 								</Button>
 							) : null}
-							<div className="ms-auto">
+							<div className="ms-auto flex items-center gap-2">
+								{recordingHere && recording.status === "listening" ? (
+									<VoiceMeter />
+								) : null}
+								{desktopApi.platform === "darwin" && !connection.sending ? (
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label={
+											transcribing ? "Stop recording" : "Record message"
+										}
+										title={transcribing ? "Stop recording" : "Record message"}
+										disabled={
+											busy ||
+											session.checking ||
+											recording?.status === "stopping"
+										}
+										onClick={() =>
+											transcribing ? stopVoice() : void startVoice(tabId)
+										}
+									>
+										{transcribing ? (
+											<MingcuteStopFill className="size-4 text-destructive" />
+										) : (
+											<MingcuteMicLine className="size-4" />
+										)}
+									</Button>
+								) : null}
 								{connection.sending ? (
 									<Button size="sm" variant="outline" onClick={stopChat}>
 										Stop
@@ -326,7 +390,7 @@ export function ChatPanel({
 										aria-label="Send message"
 										title="Send message"
 										disabled={
-											!chat.draft.trim() ||
+											(!chat.draft.trim() && !transcribing) ||
 											!model ||
 											!fileReady ||
 											busy ||

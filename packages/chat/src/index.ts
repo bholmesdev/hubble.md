@@ -168,4 +168,4 @@ function attachmentContext(
 }
 
 export { type ConnectionAction, chatConnectionStatus } from "./connection.js";
-export { transcriptParts } from "./transcript.js";
+export { editChatDraft, transcriptParts } from "./transcript.js";
