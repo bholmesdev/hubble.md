@@ -112,6 +112,21 @@ it("sends explicit message history with storage off and streams reply deltas", a
 	});
 });
 
+it("accepts more than 100 messages when they fit the token budget", async () => {
+	const input = request();
+	input.messages = Array.from({ length: 101 }, (_, index) => ({
+		id: String(index),
+		role: index % 2 === 0 ? "user" : "assistant",
+		text: "Short message.",
+		status: "complete",
+	}));
+	mocks.create.mockResolvedValue(stream([{ type: "response.completed" }]));
+
+	expect(await service.checkBudget(input.messages)).toBe(true);
+	expect(await send(input)).toMatchObject({ status: "complete" });
+	expect(mocks.create.mock.calls[0][0].input).toHaveLength(101);
+});
+
 it("reports the exact Responses request and terminal response to the payload observer", async () => {
 	const response = { id: "resp_1", output: [], status: "completed" };
 	mocks.create.mockResolvedValue(

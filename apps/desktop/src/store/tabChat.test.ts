@@ -88,8 +88,14 @@ it("keeps duplicate file tabs and independent chats through navigation and resta
 	await app.openWorkspace("/notes");
 	await app.loadPath("/notes/a.md");
 	const first = app.current().id;
-	const firstChat = {
+	const firstChat: ChatConversation = {
 		...app.setConversation("A"),
+		messages: Array.from({ length: 102 }, (_, index) => ({
+			id: String(index),
+			role: index % 2 === 0 ? "user" : "assistant",
+			text: "Short message.",
+			status: "complete",
+		})),
 		attachments: [
 			{
 				id: "pending",

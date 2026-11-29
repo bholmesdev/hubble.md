@@ -155,7 +155,7 @@ it("keeps the follow-up draft when the user switches tabs during interruption", 
 	expect(s.current()?.draft).toBe("Follow-up");
 });
 
-it("offers a new chat at the message cap without calling the token checker", async () => {
+it("sends past 100 messages when the token budget permits it", async () => {
 	const s = await setup();
 	s.updateTabChat(s.tabId, (chat) => ({
 		...chat,
@@ -166,16 +166,13 @@ it("offers a new chat at the message cap without calling the token checker", asy
 			status: "complete",
 		})),
 	}));
-	s.api.chatCheckBudget.mockRejectedValue(new Error("Too many messages"));
+	s.api.chatSend.mockResolvedValue({ status: "complete", text: "Done." });
 
 	await s.sendChat(s.tabId, "model");
 
-	expect(s.chatSession.get().error).toBe(
-		"This chat has reached its length limit.",
-	);
-	expect(s.api.chatCheckBudget).not.toHaveBeenCalled();
-	expect(s.api.chatSend).not.toHaveBeenCalled();
-	expect(s.current()?.draft).toBe("Improve this note");
+	expect(s.api.chatCheckBudget).toHaveBeenCalledOnce();
+	expect(s.api.chatSend.mock.calls[0]?.[0].messages).toHaveLength(101);
+	expect(s.current()?.messages).toHaveLength(102);
 });
 
 it("preserves a revised draft when token counting completes after the user edits it", async () => {
