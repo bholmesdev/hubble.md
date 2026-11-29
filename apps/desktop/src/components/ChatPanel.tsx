@@ -286,7 +286,7 @@ export function ChatPanel({
 										{" "}
 										<button
 											type="button"
-											className="cursor-pointer whitespace-nowrap text-foreground underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+											className="cursor-pointer whitespace-nowrap underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
 											disabled={newChatDisabled}
 											onClick={startNewChat}
 										>
