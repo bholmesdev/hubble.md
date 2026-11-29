@@ -114,6 +114,7 @@ export function ChatPanel({
 		chatSession.set({ ...chatSession.get(), error: null });
 	};
 	const alert = session.error || error;
+	const atChatLimit = alert === CHAT_LIMIT_ERROR;
 	const send = () => {
 		if (transcribing) sendVoice(model);
 		else void sendChat(tabId, model);
@@ -275,14 +276,17 @@ export function ChatPanel({
 					</div>
 					<div className="shrink-0 space-y-2 border-t border-border px-4 pb-3 pt-2">
 						{alert ? (
-							<p role="alert" className="text-xs text-destructive">
+							<p
+								role="alert"
+								className={`text-xs ${atChatLimit ? "text-muted-foreground" : "text-destructive"}`}
+							>
 								{alert}
-								{alert === CHAT_LIMIT_ERROR ? (
+								{atChatLimit ? (
 									<>
 										{" "}
 										<button
 											type="button"
-											className="cursor-pointer whitespace-nowrap underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+											className="cursor-pointer whitespace-nowrap text-foreground underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
 											disabled={newChatDisabled}
 											onClick={startNewChat}
 										>
