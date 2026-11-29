@@ -1,7 +1,8 @@
+import type { ChatMessage } from "@hubble.md/chat";
 import type { ReactNode } from "react";
 import MingcuteRightLine from "~icons/mingcute/right-line";
-import { type ChatMessage, chatActivities } from "../desktopApi/chat";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { chatActivities } from "./chatActivity";
 import "./ChatMarkdown.css";
 
 type Activity = ReturnType<typeof chatActivities>[number];

@@ -1,4 +1,4 @@
-import type { ChatConversation } from "../desktopApi/chat";
+import type { ChatConversation } from "@hubble.md/chat";
 import { isChangelogPath } from "../lib/changelogNote";
 import { fileStem, pathEquals } from "../lib/filePath";
 import { isNewTabPath } from "../lib/newTabPage";

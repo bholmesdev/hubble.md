@@ -1,8 +1,8 @@
 import { Select } from "@base-ui/react/select";
+import type { ChatModel } from "@hubble.md/chat";
 import { useState } from "react";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
 import MingcuteDownLine from "~icons/mingcute/down-line";
-import type { ChatModel } from "../desktopApi/chat";
 
 export function ChatModelPicker({
 	active,

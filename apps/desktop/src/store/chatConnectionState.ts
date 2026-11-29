@@ -1,39 +1,29 @@
+import { chatConnectionStatus } from "@hubble.md/chat";
 import type { chatConnection } from "./chatConnection";
 
 type Connection = ReturnType<typeof chatConnection.get>;
-export type ConnectionAction = "cancel" | "reset" | "retry" | "sign-in";
+
+export type { ConnectionAction } from "@hubble.md/chat";
 
 /** Both settings and Chat use the same recovery decisions and user-facing copy. */
 export function getChatConnectionState(connection: Connection) {
 	const { account, busy, signingIn, error, disconnectPending } = connection;
 	const needsAccess = !!account?.connected && !account.sharing;
 	const retry = account?.issue === "refresh-unavailable";
-	const kind = signingIn
-		? "signing-in"
-		: needsAccess
-			? "needs-access"
-			: retry
-				? "retry"
-				: account?.connected
-					? "connected"
-					: "signed-out";
-	const primary: { action: ConnectionAction; label: string } | null = signingIn
-		? { action: "cancel", label: "Cancel sign-in" }
-		: !account?.connected || needsAccess
-			? {
-					action:
-						account?.issue === "unreadable-credentials"
-							? "reset"
-							: retry
-								? "retry"
-								: "sign-in",
-					label: retry
-						? "Try again"
-						: needsAccess
-							? "Enable access"
-							: "Sign in with ChatGPT",
-				}
-			: null;
+	const { kind, action } = chatConnectionStatus(account, signingIn);
+	const primary = action
+		? {
+				action,
+				label:
+					action === "cancel"
+						? "Cancel sign-in"
+						: action === "retry"
+							? "Try again"
+							: needsAccess
+								? "Enable access"
+								: "Sign in with ChatGPT",
+			}
+		: null;
 	return {
 		kind,
 		primary,

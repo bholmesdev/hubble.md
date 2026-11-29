@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatGPTAuth } from "./chatAuth";
+import { ChatGPTAuth } from "./auth.js";
 
 vi.mock("jose", async (original) => ({
 	...(await original<typeof import("jose")>()),
@@ -127,6 +127,8 @@ beforeEach(async () => {
 	);
 	const key = randomBytes(32);
 	options = {
+		renderCallback: (declined) =>
+			declined ? "Failed to sign in" : "Signed in successfully",
 		storagePath: path.join(folder, "connection.enc"),
 		encrypt: (text) => {
 			const iv = randomBytes(12);

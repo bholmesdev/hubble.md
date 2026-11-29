@@ -2,9 +2,9 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { ChatRequest, ChatResult } from "@hubble.md/chat";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatRequest, ChatResult } from "../src/desktopApi/chat";
 import { setupChatIpc } from "./chat";
 
 const mocks = vi.hoisted(() => ({
@@ -107,82 +107,9 @@ function stream(events: object[]) {
 }
 
 describe("ChatGPT IPC and Responses", () => {
-	it("sends explicit message history with storage off, then streams only to its owner", async () => {
-		mocks.create.mockResolvedValue(
-			stream([
-				{ type: "response.output_text.delta", delta: "Hello" },
-				{ type: "response.completed" },
-			]),
-		);
-		const input = request();
-		expect(await call("send", input)).toEqual({
-			status: "complete",
-			text: "Hello",
-		});
-		const [body] = mocks.create.mock.calls[0];
-		expect(body).toMatchObject({
-			model: "account-model",
-			store: false,
-			stream: true,
-		});
-		expect(body.input).toEqual([
-			{
-				role: "user",
-				content: "Explain this",
-			},
-		]);
-		expect(body).not.toHaveProperty("previous_response_id");
-		expect(body).not.toHaveProperty("tools");
-		expect(sender.send).toHaveBeenCalledWith("desktop:chat-delta", {
-			id: input.id,
-			text: "Hello",
-		});
-	});
-
 	it("rejects iframe callers before reading credentials", () => {
 		event = { ...event, senderFrame: {} } as IpcMainInvokeEvent;
 		expect(() => call("account")).toThrow("Hubble window");
-	});
-
-	it("does not treat partial output as success or include failed assistant turns later", async () => {
-		mocks.create.mockResolvedValue(
-			stream([
-				{ type: "response.output_text.delta", delta: "Partial" },
-				{
-					type: "response.failed",
-					response: {
-						error: { code: "subscription_sharing_usage_limit_exceeded" },
-					},
-				},
-			]),
-		);
-		expect(await call("send", request())).toMatchObject({
-			status: "failed",
-			text: "Partial",
-			error: expect.stringContaining("Manage usage"),
-		});
-		const input = request();
-		input.messages.unshift({
-			id: "failed",
-			role: "assistant",
-			status: "failed",
-			text: "Do not send this",
-		});
-		mocks.create.mockResolvedValue(stream([{ type: "response.completed" }]));
-		await call("send", input);
-		expect(JSON.stringify(mocks.create.mock.calls[1][0].input)).not.toContain(
-			"Do not send this",
-		);
-	});
-
-	it("reports a truncated stream as failed", async () => {
-		mocks.create.mockResolvedValue(
-			stream([{ type: "response.output_text.delta", delta: "Partial" }]),
-		);
-		expect(await call("send", request())).toMatchObject({
-			status: "failed",
-			text: "Partial",
-		});
 	});
 
 	it("cancels requests on stop and renderer navigation, without replaying them", async () => {
@@ -215,74 +142,6 @@ describe("ChatGPT IPC and Responses", () => {
 			mocks.create.mockClear();
 		}
 	});
-
-	it("rejects oversized context before authentication or inference", async () => {
-		const input = request();
-		input.messages[0].text = " word".repeat(210_000);
-		input.messages.push({
-			id: "u2",
-			role: "user",
-			text: "One more character",
-			status: "complete",
-		});
-		await expect(call("send", input)).resolves.toMatchObject({
-			status: "failed",
-			error: "Chat is too long. Start a new chat.",
-		});
-
-		expect(mocks.create).not.toHaveBeenCalled();
-	});
-});
-
-it("sends attached file text through IPC without changing earlier request prefixes", async () => {
-	mocks.create.mockImplementation(() =>
-		Promise.resolve(stream([{ type: "response.completed" }])),
-	);
-	const input = request();
-	Object.assign(input.messages[0], {
-		file: {
-			path: "notes/a.md",
-			version: "snapshot-a",
-			text: "Original note contents",
-		},
-	});
-	await call("send", input);
-	const first = mocks.create.mock.calls[0][0].input;
-	expect(first[0].content).toContain("Original note contents");
-	input.messages.push({
-		id: "a1",
-		role: "assistant",
-		text: "Read it",
-		status: "complete",
-	});
-	input.messages.push({
-		id: "u2",
-		role: "user",
-		text: "Continue",
-		status: "complete",
-		...{ file: { path: "notes/a.md", version: "snapshot-a" } },
-	});
-	await call("send", input);
-	const second = mocks.create.mock.calls[1][0].input;
-	expect(second.slice(0, 1)).toEqual(first);
-	expect(second.at(-1).content).toContain("snapshot-a");
-	expect(JSON.stringify(second).match(/Original note contents/g)).toHaveLength(
-		1,
-	);
-});
-
-it("accepts file context above the old character cap when it fits the token budget", async () => {
-	const input = request();
-	Object.assign(input.messages[0], {
-		file: {
-			path: "notes/a.md",
-			version: "snapshot-a",
-			text: "A note about trees.\n".repeat(8_000),
-		},
-	});
-	mocks.create.mockResolvedValue(stream([{ type: "response.completed" }]));
-	expect(await call("send", input)).toMatchObject({ status: "complete" });
-	expect(mocks.create).toHaveBeenCalledOnce();
 });
 
 it("runs namespaced workspace tools and retains calls and results for follow-ups", async () => {

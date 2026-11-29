@@ -1,17 +1,16 @@
-import type { CommandBindings } from "@hubble.md/commands";
-import type { FileKind } from "../lib/filePath";
-import type { NotePreview } from "../lib/titleGeneration";
-import type { ThemePreference } from "../theme";
 import type {
 	ChatAccount,
 	ChatDelta,
-	ChatFileReply,
-	ChatFileRequest,
 	ChatMessage,
 	ChatModel,
 	ChatRequest,
 	ChatResult,
-} from "./chat";
+} from "@hubble.md/chat";
+import type { CommandBindings } from "@hubble.md/commands";
+import type { FileKind } from "../lib/filePath";
+import type { NotePreview } from "../lib/titleGeneration";
+import type { ThemePreference } from "../theme";
+import type { ChatFileReply, ChatFileRequest } from "./chat";
 
 export type FileEntry = {
 	path: string;

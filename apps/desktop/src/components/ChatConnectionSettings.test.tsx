@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
+
+import type { ChatAccount } from "@hubble.md/chat";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ChatAccount } from "../desktopApi/chat";
 import type { DesktopApi } from "../desktopApi/types";
 
 const signedOut: ChatAccount = {

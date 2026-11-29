@@ -1,6 +1,6 @@
+import { type ChatMessage, chatFile } from "@hubble.md/chat";
 import { store } from "@simplestack/store";
 import { desktopApi } from "../desktopApi";
-import { type ChatMessage, chatFile } from "../desktopApi/chat";
 import { isEditableFile } from "../lib/filePath";
 import { isVirtualPath } from "../lib/newTabPage";
 import { rightSidebarOpen } from "../lib/sidebarMachine";

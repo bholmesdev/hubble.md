@@ -4,8 +4,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { NamespaceTool } from "openai/resources/responses/responses";
 import { z } from "zod";
-import { isEditableFile } from "../src/lib/filePath";
-import { listSidebarFiles, matchesGlob } from "./workspaceSidebar";
+
+export type WorkspaceFilePolicy = {
+	listFiles(root: string): Promise<string[]>;
+	isEditableFile(path: string): boolean;
+	matchesGlob(path: string, glob: string): boolean;
+};
 
 export type OpenFile = { text: string; diskContent: string };
 export type FileBridge = {
@@ -68,6 +72,7 @@ export class WorkspaceTools {
 		private root: string,
 		private bridge: FileBridge,
 		private signal: AbortSignal,
+		private filePolicy: WorkspaceFilePolicy,
 		private validateScope: () => void = () => {},
 	) {}
 
@@ -87,7 +92,7 @@ export class WorkspaceTools {
 				let scanned = 0;
 				const query = input.query.toLowerCase();
 				for (const file of files) {
-					if (!isEditableFile(file)) continue;
+					if (!this.filePolicy.isEditableFile(file)) continue;
 					if (scanned++ === 500) return { matches, truncated: true, skipped };
 					this.checkScope();
 					let text: string;
@@ -146,7 +151,7 @@ export class WorkspaceTools {
 				const input = schemas.apply_patch.parse(args);
 				const operation = patchOperation(input.patch);
 				const file = operation.path;
-				if (!isEditableFile(file))
+				if (!this.filePolicy.isEditableFile(file))
 					throw new Error("Only text files are supported.");
 				if (operation.kind === "Add") {
 					const parent = path.posix.dirname(file);
@@ -286,7 +291,7 @@ export class WorkspaceTools {
 
 	private async read(file: string) {
 		const { absolute, real } = await this.resolve(file);
-		if (!isEditableFile(file))
+		if (!this.filePolicy.isEditableFile(file))
 			throw new Error("Only text files are supported.");
 		const stat = await fs.stat(real);
 		if (!stat.isFile() || stat.size > MAX_FILE_BYTES)
@@ -309,17 +314,14 @@ export class WorkspaceTools {
 	private async files(input: { path?: string; glob?: string }) {
 		const folder = input.path ?? ".";
 		await this.resolve(folder);
-		const listing = await listSidebarFiles(this.root);
+		const files = await this.filePolicy.listFiles(this.root);
 		this.checkScope();
-		return listing.files
-			.map((file) =>
-				path.relative(this.root, file.path).split(path.sep).join("/"),
-			)
+		return files
 			.filter(
 				(file) =>
 					(folder === "." ||
 						file.startsWith(`${folder.replace(/\/$/, "")}/`)) &&
-					matchesGlob(file, input.glob ?? "**/*"),
+					this.filePolicy.matchesGlob(file, input.glob ?? "**/*"),
 			)
 			.sort();
 	}

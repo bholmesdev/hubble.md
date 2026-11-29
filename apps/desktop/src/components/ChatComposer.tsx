@@ -1,8 +1,8 @@
+import { CHAT_TEXT_LIMIT } from "@hubble.md/chat";
 import { VirtualCursor } from "@hubble.md/ui";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useRef, useState } from "react";
-import { CHAT_TEXT_LIMIT } from "../desktopApi/chat";
 
 export function ChatComposer({
 	text,

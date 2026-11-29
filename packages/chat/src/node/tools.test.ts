@@ -2,7 +2,22 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { WorkspaceTools } from "./chatTools";
+import { WorkspaceTools } from "./tools.js";
+
+const filesPolicy = {
+	listFiles: async (root) =>
+		(await fs.readdir(root, { recursive: true, withFileTypes: true }))
+			.filter((file) => file.isFile())
+			.map((file) =>
+				path
+					.relative(root, path.join(file.parentPath, file.name))
+					.split(path.sep)
+					.join("/"),
+			),
+	isEditableFile: (file) => file.endsWith(".md"),
+	matchesGlob: (file, glob) =>
+		glob === "**/*" || (glob === "**/*.md" && file.endsWith(".md")),
+};
 
 let root: string;
 let tools: WorkspaceTools;
@@ -18,7 +33,7 @@ beforeEach(async () => {
 	await fs.writeFile(path.join(root, "notes/b.md"), "Another note\n");
 	bridge = { read: vi.fn(async () => null), write: vi.fn(async () => false) };
 	controller = new AbortController();
-	tools = new WorkspaceTools(root, bridge, controller.signal);
+	tools = new WorkspaceTools(root, bridge, controller.signal, filesPolicy);
 });
 afterEach(async () => fs.rm(root, { recursive: true, force: true }));
 const patch = (old = "He lived in Milan.", next = "He painted in Milan.") =>
@@ -189,7 +204,7 @@ it("requires a current read before deletion and delegates to recoverable deletio
 		);
 	});
 	const withDelete = Object.assign(bridge, { delete: recover });
-	tools = new WorkspaceTools(root, withDelete, controller.signal);
+	tools = new WorkspaceTools(root, withDelete, controller.signal, filesPolicy);
 	const fresh = await tools.run("read_file", { path: "notes/a.md" });
 	expect(
 		await tools.run("apply_patch", {

@@ -1,6 +1,6 @@
+import type { ChatAccount, ChatModel } from "@hubble.md/chat";
 import { store } from "@simplestack/store";
 import { desktopApi } from "../desktopApi";
-import type { ChatAccount, ChatModel } from "../desktopApi/chat";
 import { clearChats } from "./tabChat";
 
 export const chatConnection = store({

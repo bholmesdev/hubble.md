@@ -1,4 +1,4 @@
-import type { ChatConversation } from "../desktopApi/chat";
+import type { ChatConversation } from "@hubble.md/chat";
 import { openSidebar, toggleSidebar } from "../lib/layout";
 import { appStore } from "./state";
 import { tabsStore } from "./tabStore";

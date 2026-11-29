@@ -1,5 +1,5 @@
+import type { ChatConversation } from "@hubble.md/chat";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ChatConversation } from "../desktopApi/chat";
 import { createDesktopApi, loadStoreActions } from "./testUtils";
 
 async function setup() {

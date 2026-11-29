@@ -1,10 +1,6 @@
+import type { ChatDelta, ChatRequest, ChatResult } from "@hubble.md/chat";
 import { afterEach, expect, it, vi } from "vitest";
-import type {
-	ChatDelta,
-	ChatFileRequest,
-	ChatRequest,
-	ChatResult,
-} from "../desktopApi/chat";
+import type { ChatFileRequest } from "../desktopApi/chat";
 import { createDesktopApi, loadStoreActions } from "./testUtils";
 
 let cleanup: (() => void) | undefined;

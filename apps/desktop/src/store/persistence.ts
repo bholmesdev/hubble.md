@@ -1,9 +1,9 @@
+import { CHAT_TEXT_LIMIT, chatMessageSchema } from "@hubble.md/chat";
 import {
 	type CommandBindings,
 	cleanCommandBindings,
 } from "@hubble.md/commands";
 import { z } from "zod";
-import { CHAT_TEXT_LIMIT, chatMessageSchema } from "../desktopApi/chat";
 import { pathEquals } from "../lib/filePath";
 import { isSidebarOpen, type SidebarState } from "../lib/sidebarMachine";
 import type { ThemePreference } from "../theme";

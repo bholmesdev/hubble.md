@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { withinChatTokenBudget } from "./chatBudget";
+import { withinChatTokenBudget } from "./budget.js";
 
 it("counts a large valid input without blocking the event loop", async () => {
 	let finished = false;
