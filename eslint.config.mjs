@@ -16,8 +16,9 @@ export default [
 	{
 		files: [
 			"apps/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
-			"packages/ui/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+			"packages/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
 		],
+		ignores: ["packages/core/**"],
 		languageOptions: { parser: tsParser },
 		linterOptions: { noInlineConfig: true },
 		plugins: {
