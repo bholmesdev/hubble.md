@@ -91,7 +91,7 @@ jobs:
         run: pnpm --filter @hubble.md/ui test
 
   desktop_tests:
-    name: Desktop tests (shard ${{ matrix.shard }})
+    name: Desktop tests (${{ matrix.shard }} / ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -164,7 +164,7 @@ jobs:
           pnpm --filter @hubble.md/desktop exec tsc -p tsconfig.node.json --noEmit
 
   e2e:
-    name: Desktop E2E (shard ${{ matrix.shard }})
+    name: Desktop E2E (${{ matrix.shard }} / ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -209,3 +209,26 @@ jobs:
         with:
           name: e2e-traces-${{ matrix.shard }}
           path: apps/desktop/test-results
+
+  tests_required:
+    name: Tests
+    needs: [package_tests, ui_tests, desktop_tests, www_audit, desktop_types]
+    # A skipped job can satisfy branch protection, so report failed dependencies explicitly.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - &check-results
+        name: Check job results
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$JOB_RESULTS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$JOB_RESULTS"
+
+  e2e_required:
+    name: Desktop E2E
+    needs: e2e
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - *check-results
