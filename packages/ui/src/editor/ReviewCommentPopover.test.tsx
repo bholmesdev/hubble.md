@@ -251,7 +251,7 @@ describe("ReviewCommentPopover", () => {
 		expect(quote?.textContent).toBe("second");
 	});
 
-	it("sends a reply on Enter and keeps Shift+Enter as a newline", async () => {
+	it("sends a reply without a toast on Enter and keeps Shift+Enter as a newline", async () => {
 		const editor = new Editor({
 			element: document.createElement("div"),
 			extensions: [StarterKit, ReviewMarkExtension],
@@ -262,7 +262,8 @@ describe("ReviewCommentPopover", () => {
 		const viewport = document.createElement("div");
 		viewport.append(editor.view.dom);
 		document.body.append(viewport);
-		renderPopover(editor, viewport);
+		const onMessage = vi.fn();
+		renderPopover(editor, viewport, { onMessage });
 
 		const mark = editor.view.dom.querySelector(
 			'[data-review-type="reviewComment"]',
@@ -304,6 +305,7 @@ describe("ReviewCommentPopover", () => {
 		const replies = collectReplies(editor);
 		expect(replies).toHaveLength(1);
 		expect(replies[0]?.body).toBe("Sounds good");
+		expect(onMessage).not.toHaveBeenCalled();
 	});
 
 	// An id-less comment is valid CriticMarkup, but collectComments can't key on

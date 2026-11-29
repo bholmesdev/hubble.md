@@ -555,7 +555,6 @@ export function ReviewCommentPopover({
 		updateComment(editor, activeComment, attrs);
 		setActiveComment({ ...activeComment, attrs });
 		setReplyDraft("");
-		onMessage?.("Reply added", "success");
 	};
 
 	const toggleResolved = () => {
