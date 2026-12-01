@@ -6,6 +6,8 @@ if (!pnpmCli) {
 }
 
 const builds = [
+	["--filter", "@hubble.md/core", "run", "build"],
+	["--filter", "@hubble.md/commands", "run", "build"],
 	["--filter", "@hubble.md/ui", "run", "build"],
 	["--filter", "@hubble.md/desktop", "run", "build"],
 	["--filter", "@hubble.md/www", "run", "build"],
