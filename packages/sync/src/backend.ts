@@ -15,6 +15,7 @@ export interface SyncBackend {
 		contentHash: string;
 		content: string;
 		deviceId: string;
+		sourceModifiedAt?: number;
 	}): Promise<void>;
 	softDeleteFile(args: {
 		workspaceId: string;

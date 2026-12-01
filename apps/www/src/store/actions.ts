@@ -523,6 +523,7 @@ export async function savePathContent(
 			contentHash: hash,
 			content,
 			deviceId,
+			sourceModifiedAt: Date.now(),
 		});
 		viewerStore.set((s) => {
 			if (s.currentPath !== path) return s;

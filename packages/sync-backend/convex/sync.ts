@@ -27,9 +27,17 @@ async function upsertFile(
 		contentHash: string;
 		content: string;
 		deviceId: string;
+		sourceModifiedAt?: number;
 	},
 ) {
-	const { workspaceId, path, contentHash, content, deviceId } = args;
+	const {
+		workspaceId,
+		path,
+		contentHash,
+		content,
+		deviceId,
+		sourceModifiedAt,
+	} = args;
 	const existing = await ctx.db
 		.query("files")
 		.withIndex("by_workspace_path", (q) =>
@@ -45,6 +53,7 @@ async function upsertFile(
 			updatedAt: now,
 			deviceId,
 			deleted: false,
+			...(sourceModifiedAt !== undefined ? { sourceModifiedAt } : {}),
 		});
 		return existing._id;
 	}
@@ -56,6 +65,7 @@ async function upsertFile(
 		updatedAt: now,
 		deviceId,
 		deleted: false,
+		...(sourceModifiedAt !== undefined ? { sourceModifiedAt } : {}),
 	});
 }
 
@@ -111,10 +121,11 @@ export const pushFile = mutation({
 		contentHash: v.string(),
 		content: v.string(),
 		deviceId: v.string(),
+		sourceModifiedAt: v.optional(v.number()),
 	},
 	handler: async (
 		ctx,
-		{ workspaceId, path, contentHash, content, deviceId },
+		{ workspaceId, path, contentHash, content, deviceId, sourceModifiedAt },
 	) => {
 		return upsertFile(ctx, {
 			workspaceId,
@@ -122,6 +133,7 @@ export const pushFile = mutation({
 			contentHash,
 			content,
 			deviceId,
+			sourceModifiedAt,
 		});
 	},
 });
@@ -427,14 +439,19 @@ export const debugRemoteEdit = mutation({
 		path: v.string(),
 		content: v.string(),
 		deviceId: v.optional(v.string()),
+		sourceModifiedAt: v.optional(v.number()),
 	},
-	handler: async (ctx, { workspaceId, path, content, deviceId }) => {
+	handler: async (
+		ctx,
+		{ workspaceId, path, content, deviceId, sourceModifiedAt },
+	) => {
 		return upsertFile(ctx, {
 			workspaceId,
 			path,
 			content,
 			contentHash: await contentHash(content),
 			deviceId: deviceId ?? "debug-remote-edit",
+			sourceModifiedAt,
 		});
 	},
 });

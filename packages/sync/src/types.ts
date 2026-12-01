@@ -45,6 +45,8 @@ export type RemoteFile = {
 	contentHash: string;
 	content: string;
 	updatedAt: number;
+	/** Source filesystem mtime in ms, when the pusher supplied one. */
+	sourceModifiedAt?: number;
 	deviceId: string;
 	deleted: boolean;
 };

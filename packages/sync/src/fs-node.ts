@@ -5,6 +5,7 @@ import {
 	readFileSync,
 	statSync,
 	unlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
@@ -13,6 +14,7 @@ import {
 	type FileSystem,
 	type LocalAsset,
 	type LocalFile,
+	type WriteFileOptions,
 } from "./fs.js";
 
 const MD_EXTENSIONS = new Set(["md", "markdown", "mdown"]);
@@ -32,8 +34,12 @@ export function createNodeFileSystem(): FileSystem {
 		async readFile(path) {
 			return readFileSync(path, "utf-8");
 		},
-		async writeFile(path, content) {
+		async writeFile(path, content, options?: WriteFileOptions) {
 			writeFileSync(path, content);
+			if (options?.mtimeMs !== undefined) {
+				const seconds = options.mtimeMs / 1000;
+				utimesSync(path, seconds, seconds);
+			}
 		},
 		async deleteFile(path) {
 			unlinkSync(path);
@@ -81,6 +87,7 @@ async function walkMarkdown(
 					relativePath: relative(root, full),
 					content,
 					hash: await contentHash(content),
+					mtimeMs: statSync(full).mtimeMs,
 				});
 			}
 		}
