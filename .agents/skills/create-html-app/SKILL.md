@@ -15,11 +15,13 @@ To embed an HTML App inline inside a Markdown File, see `create-embed`.
 Hubble provides the app runtime. Write plain HTML that assumes these globals are already available:
 
 - `hubble`
-- `Alpine`
+- `Alpine` — Alpine.js core only. Hubble injects the `alpinejs` core build and registers no plugins. Core directives and magics work, including `x-show`, `x-for`, `x-model`, and `x-transition`. Plugin features do not. `x-collapse`, `x-intersect`, `x-trap`, `x-mask`, `$persist`, and `$focus` log an Alpine console warning and do nothing else. Anchor, morph, resize, sort, and other plugin APIs are absent.
 - Tailwind browser v4
 - Hubble theme tokens
 
-Use Alpine and Tailwind by default. Do not add dependency `<script>` tags or set up package files, lockfiles, or `node_modules`.
+Use Alpine and Tailwind by default. Do not add dependency `<script>` tags, CDN scripts, or CDN stylesheets, and do not set up package files, lockfiles, or `node_modules`. Mermaid, Chart.js, D3, and similar libraries are not part of the injected runtime. Build visuals with HTML, Tailwind, and Alpine, or precompute them.
+
+Hubble injects these globals when it serves the app. Static HTML that does not use them still opens in a browser. An app that uses Alpine, Tailwind, theme tokens, or `hubble` runs only inside Hubble: opened on its own, directives do nothing, utility classes stay unstyled, and `hubble` is missing. Preview that app in Hubble.
 
 HTML Apps run in a sandboxed iframe. Hubble allows:
 
@@ -28,7 +30,7 @@ HTML Apps run in a sandboxed iframe. Hubble allows:
 
 Hubble does not allow:
 
-- `allow-same-origin`: apps keep an opaque origin and cannot use app-origin storage, cookies, or same-origin access.
+- `allow-same-origin`: apps keep an opaque origin, so they cannot use same-origin access to the host, `localStorage`, `sessionStorage`, or cookies. Persist state that must survive a reload through the Files API below (Markdown files), not browser storage.
 - `allow-top-navigation`: apps cannot navigate the desktop app frame.
 - `allow-popups` / `allow-popups-to-escape-sandbox`: apps cannot open unsandboxed popup windows.
 - `allow-downloads`: apps cannot start downloads directly.
@@ -106,7 +108,7 @@ Methods throw on failure; each has a `safe*` variant. See [Files API](references
 
 Inline `x-data` is fine for simple state (a flag, a counter, a current tab). For anything more, like async loaders, multiple methods, or computed logic, register an `Alpine.data()` component in a `<script>` and reference it by name.
 
-```ts
+```html
 <script>
 	document.addEventListener('alpine:init', () => {
 		Alpine.data('fileList', () => ({
