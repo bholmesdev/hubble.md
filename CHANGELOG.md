@@ -9,6 +9,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Choose YAML or TOML for fenced code blocks, with syntax highlighting. [#0](https://github.com/bholmesdev/hubble.md/pull/0)
+
 ### Changed
 
 ### Fixed

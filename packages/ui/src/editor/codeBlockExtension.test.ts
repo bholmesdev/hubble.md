@@ -61,6 +61,21 @@ describe("code block editor extension", () => {
 			content: [{ type: "text", text: "print('ok')    " }],
 		});
 	});
+
+	it.each([
+		"yaml",
+		"yml",
+	] as const)("inserts two spaces for Tab inside %s code blocks", (language) => {
+		const editor = createCodeBlockEditor("name: hubble", undefined, language);
+
+		expect(editor.commands.keyboardShortcut("Tab")).toBe(true);
+
+		expect(editor.getJSON().content?.[0]).toMatchObject({
+			type: "codeBlock",
+			attrs: { language },
+			content: [{ type: "text", text: "name: hubble  " }],
+		});
+	});
 });
 
 function createCodeBlockEditor(
