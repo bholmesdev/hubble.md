@@ -21,7 +21,6 @@ Hubble provides the app runtime. Write plain HTML that assumes these globals are
 
 Use Alpine and Tailwind by default. Do not add dependency `<script>` tags, CDN scripts, or CDN stylesheets, and do not set up package files, lockfiles, or `node_modules`. Mermaid, Chart.js, D3, and similar libraries are not part of the injected runtime. Build visuals with HTML, Tailwind, and Alpine, or precompute them.
 
-Hubble injects these globals when it serves the app. Static HTML that does not use them still opens in a browser. An app that uses Alpine, Tailwind, theme tokens, or `hubble` runs only inside Hubble: opened on its own, directives do nothing, utility classes stay unstyled, and `hubble` is missing. Preview that app in Hubble.
 
 HTML Apps run in a sandboxed iframe. Hubble allows:
 
