@@ -18,23 +18,27 @@ jobs:
     name: Static checks
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - &checkout
+        name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up pnpm
+      - &setup-pnpm
+        name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 11.9.0
           run_install: false
 
-      - name: Set up Node.js
+      - &setup-node
+        name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.13.0
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Run Biome
@@ -43,72 +47,188 @@ jobs:
       - name: Check effects
         run: pnpm check:effects
 
-  test:
-    name: Tests
+  package_tests:
+    name: Package tests
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.9.0
-          run_install: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22.13.0
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - *checkout
+      - *setup-pnpm
+      - *setup-node
+      - *install
 
       - name: Build packages
-        run: pnpm --filter "./packages/**" --if-present build
+        run: pnpm --filter "./packages/**" --filter "!@hubble.md/ui" --if-present build
+      - name: Run package tests
+        run: pnpm -r --filter '!@hubble.md/desktop' --filter '!@hubble.md/ui' --if-present test
 
-      - name: Audit React Compiler coverage
-        run: pnpm check:react-compiler
-
-      - name: Run tests
-        run: pnpm test
-
-  e2e:
-    name: Desktop E2E
+  ui_tests:
+    name: UI tests
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - *checkout
+      - *setup-pnpm
+      - *setup-node
+      - *install
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+      - &hash-shared-inputs
+        name: Hash shared build inputs
+        id: shared-inputs
+        run: |
+          echo "node=$(node --version)" >> "$GITHUB_OUTPUT"
+          echo "hash=$(git ls-tree HEAD -- packages config apps/desktop/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/ci.yml | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - &restore-shared-build
+        name: Restore shared package builds
+        id: shared-build
+        uses: actions/cache/restore@v4
         with:
-          version: 11.9.0
-          run_install: false
+          path: packages/*/dist
+          key: ci-shared-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.shared-inputs.outputs.node }}-${{ steps.shared-inputs.outputs.hash }}
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: Build dependencies
+        if: steps.shared-build.outputs.cache-hit != 'true'
+        run: pnpm --filter '@hubble.md/ui^...' --if-present build
+      - name: Run UI tests
+        run: pnpm --filter @hubble.md/ui test
+
+  desktop_tests:
+    name: Desktop tests (${{ matrix.shard }} / ${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - *checkout
+      - *setup-pnpm
+      - *setup-node
+      - *install
+
+      - *hash-shared-inputs
+      - *restore-shared-build
+
+      - &build-shared-packages
+        # A hit restores outputs from a build that passed the UI compiler audit.
+        name: Build and audit shared packages
+        if: steps.shared-build.outputs.cache-hit != 'true'
+        env:
+          REACT_COMPILER_AUDIT: "1"
+        run: pnpm --filter '@hubble.md/desktop^...' --if-present build
+      - name: Run desktop tests
+        run: pnpm --filter @hubble.md/desktop test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  www_audit:
+    name: Web React Compiler audit
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *setup-pnpm
+      - *setup-node
+      - *install
+
+      - *hash-shared-inputs
+      - *restore-shared-build
+
+      - name: Build dependencies
+        run: |
+          filters=()
+          if [[ "$SHARED_BUILD_CACHE_HIT" == "true" ]]; then
+            for dist in packages/*/dist; do
+              filters+=(--filter "!./${dist%/dist}")
+            done
+          fi
+          pnpm --filter '@hubble.md/www^...' "${filters[@]}" --if-present build
+        env:
+          SHARED_BUILD_CACHE_HIT: ${{ steps.shared-build.outputs.cache-hit }}
+      - name: Audit web build
+        env:
+          REACT_COMPILER_AUDIT: "1"
+        run: pnpm --filter @hubble.md/www build
+
+  desktop_types:
+    name: Desktop type checks
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *setup-pnpm
+      - *setup-node
+      - *install
+
+      - *hash-shared-inputs
+      - *restore-shared-build
+
+      - *build-shared-packages
+      - name: Check types
+        run: |
+          pnpm --filter '@hubble.md/desktop^...' --if-present typecheck
+          pnpm --filter @hubble.md/desktop exec tsc -p tsconfig.json --noEmit
+          pnpm --filter @hubble.md/desktop exec tsc -p tsconfig.node.json --noEmit
+
+  e2e:
+    name: Desktop E2E (${{ matrix.shard }} / ${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - *setup-pnpm
+      - *setup-node
+      - *install
+
+      - *hash-shared-inputs
+      - *restore-shared-build
+
+      - *build-shared-packages
+
+      # Save only package dist outputs, before the Electron build reads the license.
+      - name: Save shared package builds
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          matrix.shard == 1 && steps.shared-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
         with:
-          node-version: 22.13.0
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
+          path: packages/*/dist
+          key: ${{ steps.shared-build.outputs.cache-primary-key }}
+      - name: Build and audit desktop
+        env:
+          REACT_COMPILER_AUDIT: "1"
+          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+        run: pnpm --filter @hubble.md/desktop exec electron-vite build
       - name: Run E2E tests
-        # Runners lack the setuid sandbox helper and a display.
         env:
           ELECTRON_DISABLE_SANDBOX: "1"
-          # Builds without it leave diagrams out, and the diagram test skips.
+          # Hidden Electron windows slow down UI tests on Linux.
+          HUBBLE_DESKTOP_BACKGROUND: "0"
+          # The diagram tests skip when the license is unavailable.
           VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
-        run: xvfb-run --auto-servernum pnpm test:e2e
-
+        run: xvfb-run --auto-servernum pnpm --filter @hubble.md/desktop test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Upload traces
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-traces
+          name: e2e-traces-${{ matrix.shard }}
           path: apps/desktop/test-results
+
+  tests_required:
+    name: Tests
+    needs: [package_tests, ui_tests, desktop_tests, www_audit, desktop_types]
+    # A skipped job can satisfy branch protection, so report failed dependencies explicitly.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - &check-results
+        name: Check job results
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$JOB_RESULTS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$JOB_RESULTS"
+
+  e2e_required:
+    name: Desktop E2E
+    needs: e2e
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - *check-results

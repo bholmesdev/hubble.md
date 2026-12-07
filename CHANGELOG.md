@@ -9,6 +9,20 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Choose YAML or TOML for fenced code blocks, with syntax highlighting. [#399](https://github.com/bholmesdev/hubble.md/pull/399)
+
+### Changed
+
+### Fixed
+
+## [0.4.0] - 2026-11-29
+
+### Added
+
+- You can now chat with your notes using your ChatGPT account. Ask the agent questions about what you're working on, and have it organize files throughout your workspace. [#355](https://github.com/bholmesdev/hubble.md/pull/355)
+- Attach highlighted passages and comment threads to Chat, and jump back to their source from the conversation. [#389](https://github.com/bholmesdev/hubble.md/pull/389)
+- On macOS, dictate Chat messages and attach highlights inline while you speak. [#390](https://github.com/bholmesdev/hubble.md/pull/390)
+
 ### Changed
 
 - Open files in your current tab even when another tab already shows them. [#350](https://github.com/bholmesdev/hubble.md/pull/350)

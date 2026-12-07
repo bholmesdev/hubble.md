@@ -23,7 +23,7 @@ export const REVIEW_THREAD_COMMAND_EVENT = "hubble:review-thread-command";
 
 /** Acts on a thread from outside the editor. */
 export type ReviewThreadCommand = {
-	kind: "open" | "toggleResolved" | "delete";
+	kind: "open" | "toggleResolved" | "delete" | "attach";
 	id: string;
 };
 

@@ -65,3 +65,13 @@
 	padding-inline: 0.7rem;
 	padding-block: 0.35rem;
 }
+
+/* Keep notifications inside the editor, including when Chat or Terminal is open. */
+[data-sonner-toaster].hubble-toaster {
+	position: absolute;
+	width: min(356px, calc(100% - 32px));
+	--width: 100% !important;
+	left: auto;
+	right: 16px;
+	bottom: 16px;
+}

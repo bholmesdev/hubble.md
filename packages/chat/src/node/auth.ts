@@ -4,8 +4,7 @@ import { createServer, type ServerResponse } from "node:http";
 import path from "node:path";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod/v4";
-import type { ChatAccount } from "../src/desktopApi/chat";
-import { chatAuthPage } from "./chatAuthPage";
+import type { ChatAccount } from "../index.js";
 
 class UnreadableConnection extends Error {}
 
@@ -57,7 +56,8 @@ const refreshSchema = tokenSchema.extend({
 });
 
 type SavedAccount = z.infer<typeof savedSchema>;
-type AuthOptions = {
+export type AuthOptions = {
+	renderCallback: (declined: boolean) => string;
 	storagePath: string;
 	encrypt: (text: string) => Buffer;
 	decrypt: (bytes: Buffer) => string;
@@ -122,7 +122,12 @@ export class ChatGPTAuth {
 			throw new Error(
 				"Plan usage is not enabled. Choose “Enable access” to continue.",
 			);
-		return (await this.load()).tokens.access;
+		const tokens = (await this.load()).tokens;
+		if (!tokens)
+			throw new Error(
+				"Your connection has expired. Sign in again to continue.",
+			);
+		return tokens.access;
 	}
 
 	async signIn(): Promise<ChatAccount> {
@@ -184,7 +189,7 @@ export class ChatGPTAuth {
 					body: new URLSearchParams({
 						grant_type: "authorization_code",
 						client_id: clientId,
-						code: params.get("code"),
+						code: params.get("code") ?? "",
 						code_verifier: verifier,
 						redirect_uri: callback.uri,
 						resource: RESOURCE,
@@ -451,9 +456,10 @@ export class ChatGPTAuth {
 		return this.loading;
 	}
 
-	private async read() {
+	private async read(): Promise<SavedAccount> {
+		let saved: SavedAccount;
 		try {
-			this.saved = savedSchema.parse(
+			saved = savedSchema.parse(
 				JSON.parse(
 					this.options.decrypt(await fs.readFile(this.options.storagePath)),
 				),
@@ -463,9 +469,11 @@ export class ChatGPTAuth {
 				throw new UnreadableConnection(
 					"Your saved sign-in could not be opened. Reset the connection and sign in again.",
 				);
-			await this.save({ hostId: `urn:uuid:${randomUUID()}` });
+			saved = { hostId: `urn:uuid:${randomUUID()}` };
+			await this.save(saved);
 		}
-		return this.saved;
+		this.saved = saved;
+		return saved;
 	}
 
 	private async save(saved: SavedAccount) {
@@ -510,7 +518,7 @@ export class ChatGPTAuth {
 		let pendingResponse: ServerResponse | undefined;
 		const finish = (declined: boolean) => {
 			if (pendingResponse && !pendingResponse.writableEnded)
-				pendingResponse.end(chatAuthPage(declined));
+				pendingResponse.end(this.options.renderCallback(declined));
 		};
 		const server = createServer((request, response) => {
 			const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -532,7 +540,7 @@ export class ChatGPTAuth {
 			);
 			response.setHeader("Cache-Control", "no-store");
 			if (url.searchParams.has("error") || !url.searchParams.get("code")) {
-				response.end(chatAuthPage(true));
+				response.end(this.options.renderCallback(true));
 				reject(new Error("Sign-in was declined. You can try again."));
 			} else {
 				// Wait for token and identity verification before showing success.
