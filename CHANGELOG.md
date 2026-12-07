@@ -15,6 +15,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Fixed
 
+- Links keep working when you move or rename notes with spaces, Unicode, or special characters in their names. [#381](https://github.com/bholmesdev/hubble.md/pull/381)
+
 ## [0.4.0] - 2026-11-29
 
 ### Added
@@ -29,7 +31,6 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Fixed
 
-- Links keep working when you move or rename notes with spaces, Unicode, or special characters in their names. [#381](https://github.com/bholmesdev/hubble.md/pull/381)
 - Keep the editing cursor aligned when a sidebar resizes. [#351](https://github.com/bholmesdev/hubble.md/pull/351)
 - Search results stay in sync as you change the query. [#354](https://github.com/bholmesdev/hubble.md/pull/354)
 - Add undo history support to frontmatter properties. [#350](https://github.com/bholmesdev/hubble.md/pull/350)
