@@ -15,8 +15,6 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Fixed
 
-- Cloud Sync keeps each note's last-modified time when pulling onto another device. [#398](https://github.com/bholmesdev/hubble.md/pull/398)
-
 ## [0.4.0] - 2026-11-29
 
 ### Added
