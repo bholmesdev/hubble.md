@@ -23,6 +23,7 @@ const TWO_SPACE_LANGUAGES = new Set([
 	"md",
 	"ts",
 	"tsx",
+	"yaml",
 ]);
 export const CODE_BLOCK_COPY_EVENT = "hubble:code-block-copy";
 
@@ -33,6 +34,8 @@ lowlight.registerAlias({
 	xml: ["html"],
 	bash: ["sh", "shell"],
 	markdown: ["md"],
+	yaml: ["yml"],
+	ini: ["toml"],
 });
 
 export const HubbleCodeBlock = CodeBlockLowlight.extend({
@@ -197,11 +200,18 @@ function CodeBlockView({ node, updateAttributes }: NodeViewProps) {
 }
 
 function languageLabel(value: string) {
-	return codeBlockLanguages.find((option) => option.value === value)?.label;
+	return codeBlockLanguages.find(
+		(option) => option.value === canonicalLanguage(value),
+	)?.label;
+}
+
+function canonicalLanguage(language: string) {
+	return language === "yml" ? "yaml" : language;
 }
 
 function tabSizeForLanguage(language: unknown) {
-	return typeof language === "string" && TWO_SPACE_LANGUAGES.has(language)
+	return typeof language === "string" &&
+		TWO_SPACE_LANGUAGES.has(canonicalLanguage(language))
 		? 2
 		: DEFAULT_TAB_SIZE;
 }
@@ -231,6 +241,8 @@ const codeBlockLanguages = [
 	{ value: "jsx", label: "JSX" },
 	{ value: "tsx", label: "TSX" },
 	{ value: "json", label: "JSON" },
+	{ value: "yaml", label: "YAML" },
+	{ value: "toml", label: "TOML" },
 	{ value: "css", label: "CSS" },
 	{ value: "html", label: "HTML" },
 	{ value: "md", label: "Markdown" },

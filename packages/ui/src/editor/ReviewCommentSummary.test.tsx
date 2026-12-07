@@ -137,18 +137,16 @@ describe("ReviewCommentSummary", () => {
 		expect(findCopyButton()?.disabled).toBe(true);
 	});
 
-	it("commands resolve and delete from a row, and copies its own prompt", async () => {
-		const writeText = stubClipboard();
+	it("commands attach, resolve, and delete from a row", async () => {
 		const onCommand = vi.fn();
-		render([OPEN, ALSO_OPEN], { onCommand });
+		render([OPEN, ALSO_OPEN], { onCommand, canAttach: true });
 		await open();
 
 		await act(async () => {
-			rowAction(0, "Copy agent prompt")?.click();
+			rowAction(0, "Attach to Chat")?.click();
 		});
-		expect(writeText).toHaveBeenCalledWith(
-			"Address comment c1 in /notes/plan.md",
-		);
+		expect(onCommand).toHaveBeenCalledWith("attach", "c1");
+		await open();
 
 		await act(async () => {
 			rowAction(0, "Resolve")?.click();

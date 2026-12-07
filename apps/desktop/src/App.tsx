@@ -49,6 +49,7 @@ import { type DesktopSidebarFocus, Sidebar } from "./components/Sidebar";
 import { SkippedSkillsDialog } from "./components/SkippedSkillsDialog";
 import { TelemetryConsentCallout } from "./components/TelemetrySection";
 import { TerminalPanel } from "./components/TerminalPanel";
+import { Toaster } from "./components/Toaster";
 import { SidebarCallout } from "./components/UpdatesSection";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import {
@@ -142,8 +143,10 @@ import {
 	workspacePathStore,
 	workspaceStore,
 } from "./store/state";
+import { attachToChat, chatSelection } from "./store/tabChat";
 import { tabsStore } from "./store/tabStore";
 import { showTabStripStore } from "./store/tabStripTransition";
+import { voice } from "./store/voice";
 import { isDarkTheme, subscribeTheme } from "./theme";
 
 // Forces editor refresh when underlying TipTap extensions change
@@ -784,6 +787,7 @@ function App({
 										/>
 									</div>
 								)}
+							<Toaster />
 						</div>
 					</div>
 					<TerminalPanel />
@@ -1025,6 +1029,10 @@ function MarkdownEditor({
 	spellcheckStatus?: SpellcheckStatus | null;
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
 }) {
+	const selection = useStoreValue(chatSelection);
+	const recording = useStoreValue(voice, (value) =>
+		value?.status === "listening" ? value.id : undefined,
+	);
 	const workspace = useStoreValue(workspaceStore);
 	const getPath = () => viewerStore.get().currentPath ?? path;
 	// External-only files stay out of autocomplete; explicit links still work.
@@ -1066,6 +1074,34 @@ function MarkdownEditor({
 	};
 	return (
 		<EditorView
+			attachmentToReveal={
+				selection?.path === path &&
+				selection.tabId === tabsStore.get().activeTabId
+					? selection
+					: undefined
+			}
+			onAttachmentRevealed={(success) => {
+				chatSelection.set(null);
+				if (!success) toast.error("This selection has changed or was removed.");
+			}}
+			autoAttachSession={recording}
+			onAutoAttach={
+				recording
+					? (attachment) => {
+							const current = voice.get();
+							if (
+								current?.status !== "listening" ||
+								current.tabId !== tabsStore.get().activeTabId ||
+								current.workspace !== workspace.workspacePath
+							)
+								return false;
+							return attachToChat(attachment, true);
+						}
+					: undefined
+			}
+			onAttach={(attachment) => {
+				void attachToChat(attachment);
+			}}
 			path={path}
 			documentId={documentId}
 			preserveHistoryOnUpdate={documentId !== path}
