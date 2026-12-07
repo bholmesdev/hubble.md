@@ -44,8 +44,8 @@ jobs:
       - name: Run Biome
         run: pnpm check
 
-      - name: Check effects
-        run: pnpm check:effects
+      - name: Run ESLint
+        run: pnpm check:eslint
 
   package_tests:
     name: Package tests
@@ -166,6 +166,11 @@ jobs:
   e2e:
     name: Desktop E2E (${{ matrix.shard }} / ${{ strategy.job-total }})
     runs-on: ubuntu-latest
+    env:
+      REQUIRE_TLDRAW_LICENSE: >-
+        ${{ github.actor != 'dependabot[bot]' &&
+            (github.event_name == 'push' ||
+             github.event.pull_request.head.repo.full_name == github.repository) }}
     strategy:
       fail-fast: false
       matrix:
@@ -190,18 +195,24 @@ jobs:
         with:
           path: packages/*/dist
           key: ${{ steps.shared-build.outputs.cache-primary-key }}
+      - name: Require tldraw license key
+        if: env.REQUIRE_TLDRAW_LICENSE == 'true'
+        env:
+          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+        run: node scripts/require-tldraw-license.mjs
       - name: Build and audit desktop
         env:
           REACT_COMPILER_AUDIT: "1"
-          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+          # Fork and Dependabot runs keep the diagram test skip.
+          VITE_TLDRAW_LICENSE_KEY: ${{ env.REQUIRE_TLDRAW_LICENSE == 'true' && secrets.TLDRAW_LICENSE_KEY || '' }}
         run: pnpm --filter @hubble.md/desktop exec electron-vite build
       - name: Run E2E tests
         env:
           ELECTRON_DISABLE_SANDBOX: "1"
           # Hidden Electron windows slow down UI tests on Linux.
           HUBBLE_DESKTOP_BACKGROUND: "0"
-          # The diagram tests skip when the license is unavailable.
-          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+          # Fork and Dependabot runs keep the diagram test skip.
+          VITE_TLDRAW_LICENSE_KEY: ${{ env.REQUIRE_TLDRAW_LICENSE == 'true' && secrets.TLDRAW_LICENSE_KEY || '' }}
         run: xvfb-run --auto-servernum pnpm --filter @hubble.md/desktop test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Upload traces
         if: failure()
