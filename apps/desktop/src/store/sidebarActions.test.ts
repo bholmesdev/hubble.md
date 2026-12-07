@@ -52,7 +52,7 @@ it("keeps the saved preference format while hydrating and serializing machine st
 		createDesktopApi(),
 		JSON.stringify({ ui: { sidebarOpen: true } }),
 	);
-	expect(app.uiStore.get().sidebars).toEqual({ mode: "docked", open: "left" });
+	expect(app.uiStore.get().sidebars).toEqual({ mode: "docked", open: "both" });
 	const { serialize } = await import("./persistence");
 	expect(serialize(app.appStore.get()).ui).toMatchObject({
 		sidebarOpen: true,

@@ -4,10 +4,11 @@ export default defineConfig({
 	testDir: "e2e",
 	testMatch: "*.e2e.ts",
 	timeout: 30_000,
-	workers: 1,
+	fullyParallel: Boolean(process.env.CI),
+	workers: process.env.CI ? 2 : 1,
 	forbidOnly: Boolean(process.env.CI),
 	retries: process.env.CI ? 1 : 0,
-	reporter: process.env.CI ? "github" : "list",
+	reporter: process.env.CI ? [["list"], ["github"]] : "list",
 	use: { trace: "retain-on-failure" },
 	outputDir: "test-results",
 });

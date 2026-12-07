@@ -167,11 +167,12 @@ function stubResizeObserver() {
 	vi.stubGlobal(
 		"ResizeObserver",
 		class {
-			constructor(callback: () => void) {
-				notify = callback;
+			constructor(private callback: ResizeObserverCallback) {}
+			observe(target: Element) {
+				notify = () => this.callback([{ target } as ResizeObserverEntry], this);
 			}
-			observe() {}
 			disconnect() {}
+			unobserve() {}
 		},
 	);
 	return () => notify();

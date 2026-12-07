@@ -1,7 +1,7 @@
 {
 	"name": "@hubble.md/desktop",
 	"private": true,
-	"version": "0.3.5",
+	"version": "0.4.0",
 	"description": "Desktop app for Hubble.md",
 	"license": "MIT",
 	"author": "Ben Holmes <hey@bholmes.dev>",
@@ -26,11 +26,12 @@
 		"preview": "vite preview",
 		"sync:playground": "node scripts/sync-playground.mjs",
 		"test": "vitest run",
-		"test:e2e": "HUBBLE_DESKTOP_BACKGROUND=1 playwright test"
+		"test:e2e": "HUBBLE_DESKTOP_BACKGROUND=${HUBBLE_DESKTOP_BACKGROUND:-1} playwright test"
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.3.0",
 		"@floating-ui/dom": "^1.7.5",
+		"@hubble.md/chat": "workspace:*",
 		"@hubble.md/commands": "workspace:*",
 		"@hubble.md/core": "workspace:*",
 		"@hubble.md/editor": "workspace:*",
@@ -52,7 +53,6 @@
 		"clsx": "^2.1.1",
 		"electron-updater": "^6.8.3",
 		"ignore": "^7.0.5",
-		"jose": "^6.2.18",
 		"keymatch": "^1.0.5",
 		"micromark": "^4.0.2",
 		"micromark-util-decode-string": "^2.0.1",
@@ -60,6 +60,8 @@
 		"open-props": "^1.7.23",
 		"react": "^19.1.0",
 		"react-dom": "^19.1.0",
+		"react-markdown": "^10.1.0",
+		"remark-gfm": "^4.0.1",
 		"sonner": "^2.0.7",
 		"tailwind-merge": "^3.5.0",
 		"tldraw": "5.5.2",
@@ -72,6 +74,7 @@
 		"@svgr/core": "^8.1.0",
 		"@svgr/plugin-jsx": "^8.1.0",
 		"@tailwindcss/vite": "^4.1.18",
+		"@types/hast": "^3.0.4",
 		"@types/node": "^25.5.0",
 		"@types/react": "^19.1.8",
 		"@types/react-dom": "^19.1.6",
@@ -87,7 +90,8 @@
 		"typescript": "~5.8.3",
 		"unplugin-icons": "^23.0.1",
 		"vite": "^7.0.4",
-		"vitest": "^3.2.4"
+		"vitest": "^3.2.4",
+		"openai": "^7.65.0"
 	},
 	"build": {
 		"appId": "com.benholmes.hubblemd.desktop",
@@ -120,7 +124,22 @@
 				"dmg",
 				"zip"
 			],
-			"category": "public.app-category.productivity"
+			"category": "public.app-category.productivity",
+			"extendInfo": {
+				"NSMicrophoneUsageDescription": "Record speech for your chat draft.",
+				"NSSpeechRecognitionUsageDescription": "Turn your speech into an editable chat draft using on-device recognition."
+			},
+			"extraResources": [
+				{
+					"from": "out/native",
+					"to": "native",
+					"filter": [
+						"Hubble Dictation.app/**"
+					]
+				}
+			],
+			"entitlements": "native/entitlements.mac.plist",
+			"entitlementsInherit": "native/entitlements.mac.plist"
 		},
 		"win": {
 			"icon": "assets/icon-master-1024.png",

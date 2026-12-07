@@ -3,23 +3,17 @@
 // The grid pattern is here for its keyboard model (one tab stop, arrows inside),
 // and table markup would fight every bit of the layout to get there.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
+import MingcuteAttachmentLine from "~icons/mingcute/attachment-line";
 import MingcuteCheckCircleFill from "~icons/mingcute/check-circle-fill";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
-import MingcuteCopy2Line from "~icons/mingcute/copy-2-line";
 import MingcuteDelete2Line from "~icons/mingcute/delete-2-line";
 import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
-import {
-	buildReviewAgentPrompt,
-	copyAgentPrompt,
-	type ReviewThread,
-	type ReviewThreadCommand,
-} from "./reviewComments";
+import type { ReviewThread, ReviewThreadCommand } from "./reviewComments";
 
-/** Open, resolve, copy, delete. Left/Right walks these in the same order the
+/** Open, resolve, attach, delete. Left/Right walks these in the same order the
  * thread popover shows them. */
-const LAST_COLUMN = 3;
 
 type Cell = { row: number; col: number };
 
@@ -36,15 +30,13 @@ function GridCell({ children }: { children: ReactNode }) {
 /** One composite widget rather than four tab stops per row: Tab enters it once
  * and moves on, arrows do the rest. */
 export function ReviewCommentList({
-	filePath,
 	threads,
+	canAttach = false,
 	onCommand,
-	onMessage,
 }: {
-	filePath: string;
+	canAttach?: boolean;
 	threads: ReviewThread[];
 	onCommand: (kind: ReviewThreadCommand["kind"], id: string) => void;
-	onMessage?: (message: string, type: "success" | "error") => void;
 }) {
 	const listRef = useRef<HTMLDivElement>(null);
 	const [cell, setCell] = useState<Cell>({ row: 0, col: 0 });
@@ -52,14 +44,6 @@ export function ReviewCommentList({
 
 	// Resolving drops the row out from under the caret on the Unresolved tab.
 	const row = Math.min(cell.row, Math.max(0, threads.length - 1));
-
-	useEffect(() => {
-		if (!navigating || threads.length === 0) return;
-		const target = listRef.current?.querySelector<HTMLElement>(
-			`[data-row="${row}"][data-col="${cell.col}"]`,
-		);
-		if (target && target !== document.activeElement) target.focus();
-	}, [cell.col, threads.length, navigating, row]);
 
 	const onKeyDown = (event: React.KeyboardEvent) => {
 		const last = threads.length - 1;
@@ -77,7 +61,7 @@ export function ReviewCommentList({
 		setNavigating(true);
 		setCell({
 			row: clamp(next.row, last),
-			col: clamp(next.col, LAST_COLUMN),
+			col: clamp(next.col, canAttach ? 3 : 2),
 		});
 	};
 
@@ -100,7 +84,7 @@ export function ReviewCommentList({
 			}}
 			onBlur={(event) => {
 				// A null relatedTarget means the focused row was just removed; stay
-				// navigating so the effect can put focus back.
+				// navigating so the next active cell can take focus.
 				const next = event.relatedTarget as Node | null;
 				if (next && !listRef.current?.contains(next)) setNavigating(false);
 			}}
@@ -108,33 +92,37 @@ export function ReviewCommentList({
 			{threads.map((thread, index) => (
 				<Row
 					key={thread.id}
-					filePath={filePath}
+					canAttach={canAttach}
 					thread={thread}
 					index={index}
 					focusedCol={index === row ? cell.col : null}
+					restoreFocus={navigating}
 					onCommand={onCommand}
-					onMessage={onMessage}
 				/>
 			))}
 		</div>
 	);
 }
 
+function focusCell(cell: HTMLElement | null) {
+	if (cell && cell !== document.activeElement) cell.focus();
+}
+
 function Row({
-	filePath,
+	canAttach,
 	thread,
 	index,
 	focusedCol,
+	restoreFocus,
 	onCommand,
-	onMessage,
 }: {
-	filePath: string;
+	canAttach: boolean;
 	thread: ReviewThread;
 	index: number;
 	/** Which column holds the single tab stop, when this is the active row. */
 	focusedCol: number | null;
+	restoreFocus: boolean;
 	onCommand: (kind: ReviewThreadCommand["kind"], id: string) => void;
-	onMessage?: (message: string, type: "success" | "error") => void;
 }) {
 	const resolved = thread.resolved;
 
@@ -142,6 +130,7 @@ function Row({
 		"data-row": index,
 		"data-col": col,
 		tabIndex: focusedCol === col ? 0 : -1,
+		ref: restoreFocus && focusedCol === col ? focusCell : undefined,
 	});
 
 	const action = (col: number) => ({
@@ -199,25 +188,22 @@ function Row({
 						)}
 					</Button>
 				</GridCell>
+				{canAttach && (
+					<GridCell>
+						<Button
+							{...action(2)}
+							data-review-attach
+							aria-label="Attach to Chat"
+							title="Attach to Chat"
+							onClick={() => onCommand("attach", thread.id)}
+						>
+							<MingcuteAttachmentLine />
+						</Button>
+					</GridCell>
+				)}
 				<GridCell>
 					<Button
-						{...action(2)}
-						data-review-copy-agent-prompt
-						aria-label="Copy agent prompt"
-						title="Copy a prompt asking an agent to address this comment"
-						onClick={() =>
-							void copyAgentPrompt(
-								buildReviewAgentPrompt({ filePath, commentId: thread.id }),
-								onMessage,
-							)
-						}
-					>
-						<MingcuteCopy2Line />
-					</Button>
-				</GridCell>
-				<GridCell>
-					<Button
-						{...action(3)}
+						{...action(canAttach ? 3 : 2)}
 						aria-label="Delete comment"
 						title="Delete comment"
 						className="hover:bg-destructive/10 hover:text-destructive"

@@ -1,21 +1,15 @@
-import {
-	computePosition,
-	flip,
-	offset,
-	shift,
-	type VirtualElement,
-} from "@floating-ui/dom";
+import { computePosition, flip, offset, shift } from "@floating-ui/dom";
+import { useElementMeasurement } from "@hubble.md/core/layout";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { keymatch } from "keymatch";
 import {
 	type ComponentType,
 	type CSSProperties,
-	useEffect,
-	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
+import MingcuteAttachmentLine from "~icons/mingcute/attachment-line";
 import MingcuteBoldLine from "~icons/mingcute/bold-line";
 import MingcuteChat3Line from "~icons/mingcute/chat-3-line";
 import MingcuteHeading1Line from "~icons/mingcute/heading-1-line";
@@ -32,6 +26,7 @@ import MingcuteStrikethroughLine from "~icons/mingcute/strikethrough-line";
 import { cn } from "../lib/utils";
 import { Button } from "../primitives/button";
 import { Separator } from "../primitives/separator";
+import { editorFloatingReference } from "./editorFloatingReference";
 import { OPEN_FORMAT_COMMAND_MENU_EVENT } from "./FormatCommandMenu";
 import {
 	applyFormatCommand,
@@ -45,7 +40,7 @@ type ToolbarPosition = {
 };
 
 type ToolbarAction = {
-	kind: FormatCommandKind | "comment";
+	kind: FormatCommandKind | "comment" | "attach";
 	label: string;
 	shortcut?: string;
 	icon: ComponentType<{ className?: string }>;
@@ -122,6 +117,11 @@ const COMMENT_ACTION: ToolbarAction = {
 	label: "Comment",
 	icon: MingcuteChat3Line,
 };
+const ATTACH_ACTION: ToolbarAction = {
+	kind: "attach",
+	label: "Attach to Chat",
+	icon: MingcuteAttachmentLine,
+};
 const ACTION_GROUPS = [INLINE_ACTIONS, HEADING_ACTIONS, BLOCK_ACTIONS] as const;
 const TOOLBAR_EDGE_GAP = 16;
 const TOOLBAR_FRAME_WIDTH = 10;
@@ -131,13 +131,24 @@ const TOOLBAR_SEPARATOR_WIDTH = 5;
 
 type ActionGroups = readonly (readonly ToolbarAction[])[];
 
-// The bar floats, so it never shrinks on its own. Keep Comment in place and
+// The bar floats, so it never shrinks on its own. Keep comment and attachment controls in place and
 // drop formatting actions from the right until the bar fits.
-function fittingGroups(width: number, hasComment: boolean): ActionGroups {
+function fittingGroups(
+	width: number,
+	hasComment: boolean,
+	hasAttach: boolean,
+): ActionGroups {
 	for (let count = countActions(ACTION_GROUPS); count >= 0; count -= 1) {
 		const shown = [
 			...takeActions(ACTION_GROUPS, count),
-			...(hasComment ? [[COMMENT_ACTION]] : []),
+			...(hasComment || hasAttach
+				? [
+						[
+							...(hasComment ? [COMMENT_ACTION] : []),
+							...(hasAttach ? [ATTACH_ACTION] : []),
+						],
+					]
+				: []),
 		];
 		if (toolbarWidth(shown) <= width - TOOLBAR_EDGE_GAP) return shown;
 	}
@@ -192,10 +203,12 @@ export function SelectionFormattingToolbar({
 	editor,
 	viewport,
 	onComment,
+	onAttach,
 }: {
 	editor: Editor | null;
 	viewport: HTMLDivElement | null;
 	onComment?: () => void;
+	onAttach?: () => void;
 }) {
 	const [position, setPosition] = useState<ToolbarPosition | null>(null);
 	// Scale from the edge facing the selection, like Base UI popups do via
@@ -209,25 +222,25 @@ export function SelectionFormattingToolbar({
 	// revision on every relevant change so the button highlights stay current
 	// even when the toolbar's position does not move.
 	const [, setRevision] = useState(0);
-	const [toolbarEl, setToolbarEl] = useState<HTMLDivElement | null>(null);
 	// Show everything until the viewport has been measured.
 	const [viewportWidth, setViewportWidth] = useState(Number.POSITIVE_INFINITY);
-	const shownGroups = fittingGroups(viewportWidth, Boolean(onComment));
+	const shownGroups = fittingGroups(
+		viewportWidth,
+		Boolean(onComment),
+		Boolean(onAttach),
+	);
 	const openRef = useRef(false);
 
-	useLayoutEffect(() => {
-		if (!viewport) return;
-		const measure = () => {
-			if (viewport.clientWidth > 0) setViewportWidth(viewport.clientWidth);
-		};
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(viewport);
-		return () => observer.disconnect();
-	}, [viewport]);
+	useElementMeasurement(
+		viewport,
+		(element) => element.clientWidth,
+		(width) => {
+			if (width !== null && width > 0) setViewportWidth(width);
+		},
+	);
 
-	useEffect(() => {
-		if (!editor) return;
+	const attachToolbar = (toolbarEl: HTMLDivElement | null) => {
+		if (!editor || !toolbarEl) return;
 		let pointerDown = false;
 		let showTimer: number | null = null;
 		let pointerUpTimer: number | null = null;
@@ -247,44 +260,13 @@ export function SelectionFormattingToolbar({
 		};
 
 		const positionToolbar = () => {
-			if (!viewport || !toolbarEl) return;
+			if (!viewport) return;
 
-			const reference: VirtualElement = {
-				contextElement: viewport,
-				getBoundingClientRect() {
-					const { from, to } = editor.state.selection;
-					const start = editor.view.coordsAtPos(from);
-					const end = editor.view.coordsAtPos(to);
-					const left = Math.min(start.left, end.left);
-					const right = Math.max(start.right, end.right);
-					const top = Math.min(start.top, end.top);
-					const bottom = Math.max(start.bottom, end.bottom);
-					return {
-						x: left,
-						y: top,
-						left,
-						top,
-						right,
-						bottom,
-						width: right - left,
-						height: bottom - top,
-						toJSON() {
-							// Floating UI expects a plain DOMRect snapshot; returning `this`
-							// leaks the mutable reference and violates compiler purity.
-							return {
-								x: left,
-								y: top,
-								left,
-								top,
-								right,
-								bottom,
-								width: right - left,
-								height: bottom - top,
-							};
-						},
-					};
-				},
-			};
+			const reference = editorFloatingReference(
+				editor,
+				viewport,
+				() => editor.state.selection,
+			);
 
 			void computePosition(reference, toolbarEl, {
 				strategy: "absolute",
@@ -408,13 +390,13 @@ export function SelectionFormattingToolbar({
 			viewport?.removeEventListener("scroll", handleUpdate);
 			window.removeEventListener("resize", handleUpdate);
 		};
-	}, [editor, viewport, toolbarEl]);
+	};
 
 	if (!editor) return null;
 
 	return (
 		<div
-			ref={setToolbarEl}
+			ref={attachToolbar}
 			role="toolbar"
 			aria-label="Text formatting"
 			aria-hidden={!open}
@@ -453,6 +435,7 @@ export function SelectionFormattingToolbar({
 							editor={editor}
 							action={action}
 							onComment={onComment}
+							onAttach={onAttach}
 						/>
 					))}
 				</div>
@@ -482,14 +465,18 @@ function ToolbarButton({
 	editor,
 	action,
 	onComment,
+	onAttach,
 }: {
 	editor: Editor;
 	action: ToolbarAction;
 	onComment?: () => void;
+	onAttach?: () => void;
 }) {
 	const Icon = action.icon;
 	const active =
-		action.kind !== "comment" && isFormatActive(editor, action.kind);
+		action.kind !== "comment" &&
+		action.kind !== "attach" &&
+		isFormatActive(editor, action.kind);
 	const title = action.shortcut
 		? `${action.label} (${action.shortcut})`
 		: action.label;
@@ -499,7 +486,11 @@ function ToolbarButton({
 			variant="ghost"
 			size="icon-sm"
 			aria-label={action.label}
-			aria-pressed={action.kind === "comment" ? undefined : active}
+			aria-pressed={
+				action.kind === "comment" || action.kind === "attach"
+					? undefined
+					: active
+			}
 			title={title}
 			className={cn(
 				"text-muted-foreground",
@@ -510,7 +501,9 @@ function ToolbarButton({
 			onClick={() =>
 				action.kind === "comment"
 					? onComment?.()
-					: applyFormatCommand(editor, action.kind)
+					: action.kind === "attach"
+						? onAttach?.()
+						: applyFormatCommand(editor, action.kind)
 			}
 		>
 			<Icon className="size-4" />

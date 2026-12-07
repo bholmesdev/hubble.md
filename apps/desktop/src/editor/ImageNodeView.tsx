@@ -1,23 +1,21 @@
+import { createReadResource, useReadResource } from "@hubble.md/core/resources";
 import { type NodeViewProps, NodeViewWrapper } from "@tiptap/react";
-import { type CSSProperties, useEffect, useState } from "react";
-import { toast } from "sonner";
+import type { CSSProperties } from "react";
 import MingcuteLoading3Line from "~icons/mingcute/loading-3-line";
 import { desktopApi } from "../desktopApi";
-import { persistPastedImage } from "./handleImagePaste";
 
-const uploads = new Map<string, Promise<string>>();
+const imagePaths = createReadResource(async (path: string) =>
+	desktopApi.toAssetUrl(await desktopApi.resolvePath(path)),
+);
 
 export function ImageNodeView({
 	node,
 	filePath,
 	selected,
-	updateAttributes,
 }: NodeViewProps & { filePath: string }) {
 	const rawSrc = String(node.attrs.src ?? "");
 	const uploadId =
 		typeof node.attrs.uploadId === "string" ? node.attrs.uploadId : null;
-	const uploadFile =
-		node.attrs.uploadFile instanceof File ? node.attrs.uploadFile : null;
 	const width = typeof node.attrs.width === "number" ? node.attrs.width : 640;
 	const height =
 		typeof node.attrs.height === "number" ? node.attrs.height : 360;
@@ -25,15 +23,9 @@ export function ImageNodeView({
 		rawSrc.trim().length > 0 && isResolvableLocalPath(rawSrc)
 			? joinPath(dirname(filePath), rawSrc)
 			: null;
-	const [resolved, setResolved] = useState<{
-		path: string;
-		src: string;
-	} | null>(null);
-	const resolvedSrc = localPath
-		? resolved?.path === localPath
-			? resolved.src
-			: null
-		: rawSrc;
+	const resolved = useReadResource(imagePaths, localPath);
+	const resolvedSrc = resolved.status === "ready" ? resolved.value : "";
+	const imageSrc = localPath ? resolvedSrc : rawSrc;
 	const hasMeasuredFrame =
 		typeof node.attrs.width === "number" &&
 		typeof node.attrs.height === "number";
@@ -43,56 +35,6 @@ export function ImageNodeView({
 				aspectRatio: `${width} / ${height}`,
 			} satisfies CSSProperties)
 		: undefined;
-
-	useEffect(() => {
-		if (!uploadId || !uploadFile || rawSrc) return;
-		let cancelled = false;
-		void uploadOnce(uploadId, filePath, uploadFile)
-			.then((src) => {
-				if (cancelled) return;
-				updateAttributes({
-					src,
-					uploadId: null,
-					uploadStatus: null,
-					uploadFile: null,
-				});
-			})
-			.catch((error) => {
-				const message = error instanceof Error ? error.message : String(error);
-				toast.error("Failed to paste image", { description: message });
-				if (!cancelled) {
-					updateAttributes({
-						uploadId: null,
-						uploadStatus: "error",
-						uploadFile: null,
-					});
-				}
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [filePath, rawSrc, updateAttributes, uploadFile, uploadId]);
-
-	useEffect(() => {
-		if (!localPath) return;
-		let cancelled = false;
-		// Resolving a local path is not an image failure. Keep that state separate.
-		void desktopApi
-			.resolvePath(localPath)
-			.then((absolutePath) => {
-				if (!cancelled)
-					setResolved({
-						path: localPath,
-						src: desktopApi.toAssetUrl(absolutePath),
-					});
-			})
-			.catch(() => {
-				if (!cancelled) setResolved({ path: localPath, src: "" });
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [localPath]);
 
 	return (
 		<NodeViewWrapper as="div" data-drag-handle>
@@ -106,9 +48,10 @@ export function ImageNodeView({
 			>
 				{uploadId && rawSrc.length === 0 ? (
 					<UploadPlaceholder />
-				) : resolvedSrc === null ? null : resolvedSrc.length > 0 ? (
+				) : localPath &&
+					resolved.status === "pending" ? null : imageSrc.length > 0 ? (
 					<img
-						src={resolvedSrc}
+						src={imageSrc}
 						alt={node.attrs.alt || ""}
 						title={node.attrs.title || ""}
 						className={selected ? "outline-2 outline-blue-400" : ""}
@@ -119,18 +62,6 @@ export function ImageNodeView({
 			</div>
 		</NodeViewWrapper>
 	);
-}
-
-function uploadOnce(id: string, filePath: string, file: File): Promise<string> {
-	const existing = uploads.get(id);
-	if (existing) return existing;
-	const upload = persistPastedImage({ filePath, imageFile: file }).finally(
-		() => {
-			uploads.delete(id);
-		},
-	);
-	uploads.set(id, upload);
-	return upload;
 }
 
 function UploadPlaceholder() {

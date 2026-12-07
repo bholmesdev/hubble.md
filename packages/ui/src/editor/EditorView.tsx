@@ -13,7 +13,7 @@ import {
 	parseMarkdownFrontMatter,
 	ReviewMarkExtension,
 	RichTextClipboardExtension,
-	resetEditorHistory,
+	selectionToMarkdown,
 	tiptapDocToMarkdown,
 } from "@hubble.md/editor";
 import type { Editor } from "@tiptap/core";
@@ -25,21 +25,16 @@ import {
 	EditorContent,
 	type EditorOptions,
 	type JSONContent,
-	useEditor,
 } from "@tiptap/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { clearActiveEditor, setActiveEditor } from "./activeEditor";
+import { type EditorAttachment, revealAttachment } from "./attachments";
+import { createAutoAttachResource } from "./autoAttach";
 import { CODE_BLOCK_COPY_EVENT, HubbleCodeBlock } from "./CodeBlockExtension";
-import { copySelectionAsMarkdown } from "./copyAsMarkdown";
 import { EmptyBlockDirectionExtension } from "./EmptyBlockDirectionExtension";
 import { LinkClickExtension } from "./LinkClickExtension";
 import { LinkCreationGhostExtension } from "./LinkCreationGhostExtension";
 import { LinkPopover, type WikiTarget } from "./LinkPopover";
-import {
-	flushPendingSave,
-	type PendingSave,
-	schedulePendingSave,
-} from "./pendingSave";
 import { replaceEditorContent } from "./replaceEditorContent";
 import { SlashCommandMenu } from "./SlashCommandMenu";
 import { SmartLinkExtension } from "./SmartLinkExtension";
@@ -48,6 +43,7 @@ import {
 	MarkdownTableCell,
 	MarkdownTableHeader,
 } from "./TableMarkdownExtensions";
+import { ToolEditHighlight } from "./ToolEditHighlight";
 import { VirtualCursor } from "./VirtualCursor";
 import "./EditorView.css";
 import {
@@ -75,9 +71,8 @@ import {
 } from "./ReviewCommentPopover";
 import type { ReviewThread } from "./reviewComments";
 import { SelectionFormattingToolbar } from "./SelectionFormattingToolbar";
+import { useEditorDocument } from "./useEditorDocument";
 import type { VirtualCursorMode } from "./virtualCursorMode";
-
-const DEFAULT_SAVE_DEBOUNCE_MS = 120;
 
 export type { WikiTarget };
 
@@ -99,12 +94,16 @@ export type EditorViewProps = {
 	onLocalChange: (path: string, markdown: string) => void;
 	onSave: (path: string, markdown: string) => void | Promise<void>;
 	onScrollContainerChange?: (el: HTMLDivElement | null) => void;
-	copyAsMarkdownRequest?: number;
 	onOpenExternalLink: (href: string) => void | Promise<void>;
 	onOpenWikiLink: (target: string) => void | Promise<void>;
 	onMessage?: (message: string, type: "success" | "error") => void;
 	/** Review threads in the open document, republished on every edit, so an
 	 * app can list them in its own chrome. */
+	onAttach?: (attachment: EditorAttachment) => void;
+	autoAttachSession?: string;
+	onAutoAttach?: (attachment: EditorAttachment) => boolean;
+	attachmentToReveal?: EditorAttachment;
+	onAttachmentRevealed?: (success: boolean) => void;
 	onReviewThreadsChange?: (threads: ReviewThread[]) => void;
 	/** Footer status for non-default spellcheck languages. Desktop-only. */
 	spellcheckStatus?: SpellcheckStatus | null;
@@ -122,15 +121,19 @@ export function EditorView({
 	editorProps,
 	onPaste,
 	onDrop,
-	saveDebounceMs = DEFAULT_SAVE_DEBOUNCE_MS,
+	saveDebounceMs,
 	onLocalChange,
 	onSave,
 	onScrollContainerChange,
-	copyAsMarkdownRequest = 0,
 	onOpenExternalLink,
 	onOpenWikiLink,
 	onMessage,
 	onReviewThreadsChange,
+	onAttach,
+	onAutoAttach,
+	autoAttachSession,
+	attachmentToReveal,
+	onAttachmentRevealed,
 	spellcheckStatus,
 }: EditorViewProps) {
 	const initialFrontMatter = parseMarkdownFrontMatter(initialMarkdown);
@@ -140,13 +143,7 @@ export function EditorView({
 		body: initialFrontMatter.body,
 		frontMatter: initialFrontMatterRaw,
 	});
-	const latestMarkdownRef = useRef(
-		combineMarkdownFrontMatter(initialFrontMatterRaw, initialFrontMatter.body),
-	);
-	const pendingSaveRef = useRef<PendingSave | null>(null);
-	const editorRootRef = useRef<HTMLDivElement | null>(null);
 	const editorViewportRef = useRef<HTMLDivElement | null>(null);
-	const lastCopyAsMarkdownRequestRef = useRef(copyAsMarkdownRequest);
 	const [editorViewportEl, setEditorViewportEl] =
 		useState<HTMLDivElement | null>(null);
 	const [cursorModeOverride, setCursorModeOverride] =
@@ -156,18 +153,9 @@ export function EditorView({
 		frontMatterStateFromMarkdown(initialMarkdown),
 	);
 	const frontMatterStateRef = useRef(frontMatterState);
-	const pathRef = useRef(path);
-	const updateRef = useRef(undoableUpdate);
 	const editorRef = useRef<Editor | null>(null);
-	useLayoutEffect(() => {
-		pathRef.current = path;
-	}, [path]);
-
-	const setEditorViewport = (node: HTMLDivElement | null) => {
-		editorViewportRef.current = node;
-		setEditorViewportEl(node);
-		onScrollContainerChange?.(node);
-	};
+	const [autoAttach] = useState(createAutoAttachResource);
+	const latestReveal = useRef<EditorAttachment | undefined>(undefined);
 
 	// Only used at editor creation. Later file loads sync through setContent.
 	const [initialDoc] = useState(() =>
@@ -178,109 +166,154 @@ export function EditorView({
 		properties: frontMatterState,
 	}));
 
-	const scheduleSave = () => {
-		schedulePendingSave({
-			delay: saveDebounceMs,
-			markdown: latestMarkdownRef.current,
-			path: pathRef.current,
-			ref: pendingSaveRef,
-			save: onSave,
+	const { editor, publishEdit, editorRootRef, attachDocument } =
+		useEditorDocument({
+			editable,
+			textDirection: "auto",
+			extensions: [
+				autoAttach.extension,
+				ToolEditHighlight,
+				FrontMatterHistory.configure({ initial: initialMetadata }),
+				...starterKitWithRegistryShortcuts({
+					code: false,
+					codeBlock: false,
+					listItem: false,
+				}),
+				InlineCodeExtension,
+				HubbleCodeBlock,
+				LinkExtension,
+				RichTextClipboardExtension,
+				SmartLinkExtension,
+				LinkClickExtension.configure({
+					onOpenExternalLink,
+					onOpenWikiLink,
+					requireModifier: editable,
+				}),
+				LinkCreationGhostExtension,
+				ContextMenuSpellcheckExtension,
+				EmptyBlockDirectionExtension,
+				FakeSelectionExtension,
+				FindExtension,
+				HeadingExtension,
+				MarkdownRolloverExtension,
+				ReviewMarkExtension,
+				EditorCommandShortcuts,
+				...listExtensions,
+				...extensions,
+				TaskItem.configure({ nested: true }),
+				Table.configure({ resizable: true }),
+				TableRow,
+				MarkdownTableHeader,
+				MarkdownTableCell,
+				TableCellSelectionExtension,
+			],
+			content: initialDoc,
+			editorProps: {
+				...editorProps,
+				attributes: {
+					...editorProps?.attributes,
+					"data-editor-input": "",
+				},
+				handlePaste: (view, event, slice): boolean => {
+					if (editorProps?.handlePaste?.(view, event, slice)) return true;
+					const currentEditor = editorRef.current;
+					if (!currentEditor || !onPaste) return false;
+					return onPaste(currentEditor, event);
+				},
+				handleDrop: (view, event, slice, moved): boolean => {
+					if (editorProps?.handleDrop?.(view, event, slice, moved)) return true;
+					const currentEditor = editorRef.current;
+					if (!currentEditor || !onDrop) return false;
+					return onDrop(currentEditor, event);
+				},
+			},
+			document: {
+				path,
+				documentId,
+				text: initialMarkdown,
+				initialLocalText: combineMarkdownFrontMatter(
+					initialFrontMatterRaw,
+					initialFrontMatter.body,
+				),
+				undoableUpdate,
+				onLocalChange,
+				onSave,
+				saveDebounceMs,
+				// Metadata steps leave the body unchanged, so TipTap skips its update event.
+				readTransaction: ({ editor: current, transaction }) => {
+					if (!transaction.docChanged || transaction.getMeta("preventUpdate"))
+						return;
+					const doc = current.getJSON() as JSONContent;
+					if (hasUploadImage(doc)) return;
+					const body = tiptapDocToMarkdown(doc);
+					const metadata = readFrontMatter(current.state);
+					const metadataChanged = transaction.steps.some(
+						(step) => step instanceof FrontMatterStep,
+					);
+					// Body edits must retain a property-name draft that has not been committed yet.
+					const frontMatter = metadataChanged
+						? metadata.raw
+						: partsRef.current.frontMatter;
+					partsRef.current = { body, frontMatter };
+					const properties = metadata.properties;
+					if (metadataChanged) {
+						frontMatterStateRef.current = properties;
+						setFrontMatterState(properties);
+					}
+					return combineMarkdownFrontMatter(frontMatter, body);
+				},
+				applyUpdate: (editor, markdown, undoable) => {
+					const parsed = parseMarkdownFrontMatter(markdown);
+					const frontMatter = parsed.type === "none" ? "" : parsed.raw;
+					partsRef.current = { body: parsed.body, frontMatter };
+					const currentBody = tiptapDocToMarkdown(
+						editor.getJSON() as JSONContent,
+					);
+					if (
+						currentBody !== parsed.body ||
+						readFrontMatter(editor.state).raw !== frontMatter
+					) {
+						const properties = frontMatterStateFromMarkdown(
+							markdown,
+							frontMatterStateRef.current,
+						);
+						frontMatterStateRef.current = properties;
+						setFrontMatterState(properties);
+						replaceEditorContent(
+							editor,
+							markdownToTiptapDoc(parsed.body),
+							undoable,
+							preserveHistoryOnUpdate,
+							(tr) => {
+								tr.step(
+									new FrontMatterStep(readFrontMatter(editor.state), {
+										raw: frontMatter,
+										properties,
+									}),
+								);
+							},
+						);
+					}
+					return combineMarkdownFrontMatter(frontMatter, parsed.body);
+				},
+			},
 		});
-	};
-
-	const editor = useEditor({
-		editable,
-		textDirection: "auto",
-		extensions: [
-			FrontMatterHistory.configure({ initial: initialMetadata }),
-			...starterKitWithRegistryShortcuts({
-				code: false,
-				codeBlock: false,
-				listItem: false,
-			}),
-			InlineCodeExtension,
-			HubbleCodeBlock,
-			LinkExtension,
-			RichTextClipboardExtension,
-			SmartLinkExtension,
-			LinkClickExtension.configure({
-				onOpenExternalLink,
-				onOpenWikiLink,
-				requireModifier: editable,
-			}),
-			LinkCreationGhostExtension,
-			ContextMenuSpellcheckExtension,
-			EmptyBlockDirectionExtension,
-			FakeSelectionExtension,
-			FindExtension,
-			HeadingExtension,
-			MarkdownRolloverExtension,
-			ReviewMarkExtension,
-			EditorCommandShortcuts,
-			...listExtensions,
-			...extensions,
-			TaskItem.configure({ nested: true }),
-			Table.configure({ resizable: true }),
-			TableRow,
-			MarkdownTableHeader,
-			MarkdownTableCell,
-			TableCellSelectionExtension,
-		],
-		content: initialDoc,
-		// Metadata steps leave the body unchanged, so TipTap skips its update event.
-		onTransaction: ({ editor: current, transaction }) => {
-			if (!transaction.docChanged || transaction.getMeta("preventUpdate"))
-				return;
-			const doc = current.getJSON() as JSONContent;
-			if (hasUploadImage(doc)) return;
-			const body = tiptapDocToMarkdown(doc);
-			const metadata = readFrontMatter(current.state);
-			const metadataChanged = transaction.steps.some(
-				(step) => step instanceof FrontMatterStep,
-			);
-			// Body edits must retain a property-name draft that has not been committed yet.
-			const frontMatter = metadataChanged
-				? metadata.raw
-				: partsRef.current.frontMatter;
-			partsRef.current = { body, frontMatter };
-			const markdown = combineMarkdownFrontMatter(
-				partsRef.current.frontMatter,
-				body,
-			);
-			latestMarkdownRef.current = markdown;
-			const properties = metadata.properties;
-			if (metadataChanged) {
-				frontMatterStateRef.current = properties;
-				setFrontMatterState(properties);
-			}
-			onLocalChange(pathRef.current, markdown);
-			scheduleSave();
-		},
-		editorProps: {
-			...editorProps,
-			attributes: {
-				...editorProps?.attributes,
-				"data-editor-input": "",
-			},
-			handlePaste: (view, event, slice): boolean => {
-				if (editorProps?.handlePaste?.(view, event, slice)) return true;
-				const currentEditor = editorRef.current;
-				if (!currentEditor || !onPaste) return false;
-				return onPaste(currentEditor, event);
-			},
-			handleDrop: (view, event, slice, moved): boolean => {
-				if (editorProps?.handleDrop?.(view, event, slice, moved)) return true;
-				const currentEditor = editorRef.current;
-				if (!currentEditor || !onDrop) return false;
-				return onDrop(currentEditor, event);
-			},
-		},
-	});
-	useLayoutEffect(() => {
+	const setEditorViewport = (node: HTMLDivElement | null) => {
+		if (!node) return;
+		editorViewportRef.current = node;
+		setEditorViewportEl(node);
+		onScrollContainerChange?.(node);
 		editorRef.current = editor;
 		setActiveEditor(editor);
-		return () => clearActiveEditor(editor);
-	}, [editor]);
+
+		return () => {
+			editorViewportRef.current = null;
+			setEditorViewportEl(null);
+			onScrollContainerChange?.(null);
+			editorRef.current = null;
+			clearActiveEditor(editor);
+		};
+	};
 
 	useEventListener(
 		!editor || !editorViewportEl ? null : editorViewportEl,
@@ -291,66 +324,6 @@ export function EditorView({
 			editor.commands.focus("end");
 		},
 	);
-
-	useEffect(() => {
-		if (!editor) return;
-		const undoable = Boolean(
-			undoableUpdate && updateRef.current !== undoableUpdate,
-		);
-		updateRef.current = undoableUpdate;
-		if (initialMarkdown === latestMarkdownRef.current) {
-			return;
-		}
-		const parsed = parseMarkdownFrontMatter(initialMarkdown);
-		const frontMatter = parsed.type === "none" ? "" : parsed.raw;
-		partsRef.current = { body: parsed.body, frontMatter };
-		latestMarkdownRef.current = combineMarkdownFrontMatter(
-			frontMatter,
-			parsed.body,
-		);
-		const currentBody = tiptapDocToMarkdown(editor.getJSON() as JSONContent);
-		if (
-			currentBody !== parsed.body ||
-			readFrontMatter(editor.state).raw !== frontMatter
-		) {
-			const properties = frontMatterStateFromMarkdown(
-				initialMarkdown,
-				frontMatterStateRef.current,
-			);
-			frontMatterStateRef.current = properties;
-			setFrontMatterState(properties);
-			replaceEditorContent(
-				editor,
-				markdownToTiptapDoc(parsed.body),
-				undoable,
-				preserveHistoryOnUpdate,
-				(tr) => {
-					tr.step(
-						new FrontMatterStep(readFrontMatter(editor.state), {
-							raw: frontMatter,
-							properties,
-						}),
-					);
-				},
-			);
-		}
-	}, [editor, initialMarkdown, preserveHistoryOnUpdate, undoableUpdate]);
-
-	useEffect(() => {
-		// One editor instance can serve every file, so each new document starts its own
-		// undo stack. Otherwise undo replays the last file's edits into this one.
-		void documentId;
-		if (!editor) return;
-		resetEditorHistory(editor);
-	}, [editor, documentId]);
-
-	useEffect(() => {
-		// Flush the pending edit before the next document takes over.
-		void documentId;
-		return () => {
-			flushPendingSave(pendingSaveRef);
-		};
-	}, [documentId]);
 
 	useEventListener(
 		!onMessage ? null : "window",
@@ -365,20 +338,38 @@ export function EditorView({
 		},
 	);
 
-	useEffect(() => {
-		if (!editor || copyAsMarkdownRequest === 0) return;
-		if (copyAsMarkdownRequest === lastCopyAsMarkdownRequestRef.current) return;
-		lastCopyAsMarkdownRequestRef.current = copyAsMarkdownRequest;
-		void copySelectionAsMarkdown({
-			editor,
-			onCopied: () => onMessage?.("Markdown copied", "success"),
-		});
-	}, [copyAsMarkdownRequest, editor, onMessage]);
-
+	const attachRoot = (node: HTMLDivElement | null) => {
+		autoAttach.setTarget(
+			node && onAutoAttach
+				? { path, session: autoAttachSession, attach: onAutoAttach }
+				: null,
+		);
+		const cleanup = attachDocument(node);
+		const previous = latestReveal.current;
+		latestReveal.current = attachmentToReveal;
+		if (
+			node &&
+			editor &&
+			attachmentToReveal &&
+			previous !== attachmentToReveal
+		) {
+			const selection = attachmentToReveal;
+			// Parent document synchronization finishes in this commit before revealing its range.
+			queueMicrotask(() => {
+				if (
+					node.isConnected &&
+					!editor.isDestroyed &&
+					latestReveal.current === selection
+				)
+					onAttachmentRevealed?.(revealAttachment(editor, selection));
+			});
+		}
+		return cleanup;
+	};
 	return (
 		<div
 			className="relative flex h-full min-h-0 flex-col"
-			ref={editorRootRef}
+			ref={attachRoot}
 			data-hubble-editor
 		>
 			<div
@@ -399,12 +390,9 @@ export function EditorView({
 							setFrontMatterState(nextState);
 							// Keyboard navigation can unmount a focused field without a blur.
 							// Publish its text now; commit one history step when editing ends.
-							latestMarkdownRef.current = combineMarkdownFrontMatter(
-								frontMatter,
-								partsRef.current.body,
+							publishEdit(
+								combineMarkdownFrontMatter(frontMatter, partsRef.current.body),
 							);
-							onLocalChange(pathRef.current, latestMarkdownRef.current);
-							scheduleSave();
 						}}
 						onChange={(nextState, frontMatter) => {
 							// Row IDs and unfinished drafts must travel with history; YAML cannot retain them.
@@ -446,11 +434,33 @@ export function EditorView({
 						/>
 						<SlashCommandMenu editor={editor} viewportRef={editorViewportRef} />
 						<SelectionFormattingToolbar
+							onAttach={
+								onAttach && editor
+									? () =>
+											onAttach({
+												kind: "selection",
+												path,
+												text: selectionToMarkdown(
+													editor.state.selection,
+												).trimEnd(),
+												source: {
+													from: editor.state.selection.from,
+													to: editor.state.selection.to,
+													text: editor.state.doc.textBetween(
+														editor.state.selection.from,
+														editor.state.selection.to,
+														"\n",
+													),
+												},
+											})
+									: undefined
+							}
 							editor={editor}
 							viewport={editorViewportEl}
 							onComment={() => reviewCommentRef.current?.addComment()}
 						/>
 						<ReviewCommentPopover
+							onAttach={onAttach}
 							editor={editor}
 							filePath={path}
 							viewportRef={editorViewportRef}

@@ -33,12 +33,14 @@ export { setAllSidebarFoldersExpanded } from "./components/useSidebarTree";
 export { WorkspaceSwitcherMenu } from "./components/WorkspaceSwitcherMenu";
 export {
 	clearActiveEditor,
+	copyActiveSelectionAsMarkdown,
 	type EditorActionId,
 	editorActionIds,
 	getActiveEditor,
 	runEditorAction,
 	setActiveEditor,
 } from "./editor/activeEditor";
+export { type EditorAttachment, revealAttachment } from "./editor/attachments";
 export {
 	EditorView,
 	type EditorViewProps,

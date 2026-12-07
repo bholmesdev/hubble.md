@@ -21,6 +21,7 @@
 	},
 	"dependencies": {
 		"@hubble.md/convex-client": "workspace:*",
+		"@hubble.md/core": "workspace:*",
 		"@hubble.md/editor": "workspace:*",
 		"@hubble.md/sync": "workspace:*",
 		"@hubble.md/sync-backend": "workspace:*",

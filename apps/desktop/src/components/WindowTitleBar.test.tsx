@@ -3,6 +3,7 @@
 import { act, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type fullScreenStore, trackFullscreen } from "../store/fullscreen";
 import { WindowTitleBar } from "./WindowTitleBar";
 
 const state = vi.hoisted(() => ({
@@ -25,10 +26,21 @@ vi.mock("../desktopApi", () => ({
 		},
 	},
 }));
-vi.mock("@simplestack/store/react", () => ({
-	useStoreValue: (store: string) =>
-		store === "sidebar" ? state.sidebarOpen : true,
-}));
+vi.mock("@simplestack/store/react", async () => {
+	const React = await import("react");
+	return {
+		useStoreValue: (store: string | typeof fullScreenStore) =>
+			React.useSyncExternalStore(
+				typeof store === "string" ? () => () => {} : store.subscribe,
+				() =>
+					typeof store !== "string"
+						? store.get()
+						: store === "sidebar"
+							? state.sidebarOpen
+							: true,
+			),
+	};
+});
 vi.mock("../store/state", () => ({
 	sidebarsStore: "sidebar",
 	sidebarViewStore: "sidebarView",
@@ -71,6 +83,7 @@ vi.mock("./DocumentTabs", () => ({
 describe("WindowTitleBar", () => {
 	let container: HTMLDivElement;
 	let root: Root;
+	let stopTracking: () => void;
 
 	beforeEach(() => {
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -81,10 +94,17 @@ describe("WindowTitleBar", () => {
 		container = document.createElement("div");
 		document.body.append(container);
 		root = createRoot(container);
+		const controller = new AbortController();
+		const unsubscribe = trackFullscreen(controller.signal);
+		stopTracking = () => {
+			controller.abort();
+			unsubscribe();
+		};
 	});
 
 	afterEach(async () => {
 		await act(async () => root.unmount());
+		stopTracking();
 		container.remove();
 		vi.unstubAllGlobals();
 		vi.clearAllMocks();

@@ -1,8 +1,17 @@
+import type {
+	ChatAccount,
+	ChatDelta,
+	ChatMessage,
+	ChatModel,
+	ChatRequest,
+	ChatResult,
+} from "@hubble.md/chat";
 import type { CommandBindings } from "@hubble.md/commands";
 import type { FileKind } from "../lib/filePath";
 import type { NotePreview } from "../lib/titleGeneration";
 import type { ThemePreference } from "../theme";
-import type { ChatAccount } from "./chat";
+import type { ChatFileReply, ChatFileRequest } from "./chat";
+import type { VoiceEvent } from "./voice";
 
 export type FileEntry = {
 	path: string;
@@ -154,6 +163,17 @@ export type SpellcheckState = {
 };
 
 export type DesktopApi = {
+	voiceStart(id: string): Promise<void>;
+	voiceStop(id: string): Promise<void>;
+	onVoice(callback: (event: VoiceEvent) => void): () => void;
+	chatModels(): Promise<ChatModel[]>;
+	chatCheckBudget(messages: ChatMessage[]): Promise<boolean>;
+	chatSend(request: ChatRequest): Promise<ChatResult>;
+	chatStop(id: string): Promise<void>;
+	chatFileReply(reply: ChatFileReply): Promise<void>;
+	onChatDelta(callback: (delta: ChatDelta) => void): () => void;
+	onChatFileRequest(callback: (request: ChatFileRequest) => void): () => void;
+
 	chatAccount(): Promise<ChatAccount>;
 	chatSignIn(): Promise<ChatAccount>;
 	chatCancelSignIn(): Promise<void>;

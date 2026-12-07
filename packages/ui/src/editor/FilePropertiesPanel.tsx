@@ -8,13 +8,7 @@ import {
 	parseMarkdownFrontMatter,
 	serializeFrontMatter,
 } from "@hubble.md/editor";
-import {
-	type FocusEvent,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { type FocusEvent, useRef, useState } from "react";
 import MingcuteAddLine from "~icons/mingcute/add-line";
 import MingcuteCalendarLine from "~icons/mingcute/calendar-line";
 import MingcuteCheckLine from "~icons/mingcute/check-line";
@@ -83,7 +77,15 @@ export function FilePropertiesPanel({
 	onDraftChange: (state: FrontMatterState, frontMatter: string) => void;
 }) {
 	const addButtonRef = useRef<HTMLButtonElement>(null);
-	const [focusDraftId, setFocusDraftId] = useState<string | null>(null);
+	const focusDraftId = useRef<string | null>(null);
+	const focusAddedProperty = (
+		draftId: string | undefined,
+		input: HTMLInputElement,
+	) => {
+		if (focusDraftId.current !== draftId) return;
+		focusDraftId.current = null;
+		input.focus();
+	};
 	const properties = state.type === "invalid" ? [] : state.properties;
 	const committedProperties =
 		committedState.type === "invalid" ? [] : committedState.properties;
@@ -113,12 +115,7 @@ export function FilePropertiesPanel({
 								(current) => current.draftId === property.draftId,
 							)?.key ?? property.key
 						}
-						autoFocusName={property.draftId === focusDraftId}
-						onNameAutoFocused={() => {
-							if (property.draftId === focusDraftId) {
-								setFocusDraftId(null);
-							}
-						}}
+						onNameInputAttached={focusAddedProperty}
 						onChange={(next) => changeProperty(index, next)}
 						onDraftChange={(next) => {
 							changeProperty(index, next, onDraftChange);
@@ -138,7 +135,7 @@ export function FilePropertiesPanel({
 					className="grid h-7 grid-cols-[minmax(7rem,0.75fr)_2fr] items-center gap-2 text-muted-foreground text-xs hover:text-foreground"
 					onClick={() => {
 						const draftId = crypto.randomUUID();
-						setFocusDraftId(draftId);
+						focusDraftId.current = draftId;
 						emitProperties(
 							[
 								...properties,
@@ -213,23 +210,23 @@ function InvalidFrontMatter({
 function PropertyRow({
 	property,
 	committedKey,
-	autoFocusName,
-	onNameAutoFocused,
+	onNameInputAttached,
 	onChange,
 	onDraftChange,
 	onDelete,
 }: {
 	property: DraftFileProperty;
 	committedKey: string;
-	autoFocusName: boolean;
-	onNameAutoFocused: () => void;
+	onNameInputAttached: (
+		draftId: string | undefined,
+		input: HTMLInputElement,
+	) => void;
 	onChange: (property: DraftFileProperty) => void;
 	onDraftChange: (property: DraftFileProperty) => void;
 	onDelete: (options?: { focusAdd?: boolean }) => void;
 }) {
 	const type = property.typeOverride ?? property.type;
 	const rowRef = useRef<HTMLDivElement>(null);
-	const nameInputRef = useRef<HTMLInputElement>(null);
 	const nameSelection = useRef<{
 		start: number;
 		end: number;
@@ -242,20 +239,21 @@ function PropertyRow({
 			direction: input.selectionDirection ?? "none",
 		};
 	};
-	// React owns the value; selection still needs the DOM API when history replaces it.
-	useLayoutEffect(() => {
-		const input = nameInputRef.current;
+	const attachNameInput = (input: HTMLInputElement | null) => {
+		if (!input || input.value !== property.key) return;
+		onNameInputAttached(property.draftId, input);
+		// History can replace the controlled value while this input stays focused.
 		const selection = nameSelection.current;
-		if (!input || !selection || document.activeElement !== input) return;
-		const start = Math.min(selection.start, property.key.length);
-		const end = Math.min(selection.end, property.key.length);
+		if (!selection || document.activeElement !== input) return;
+		const start = Math.min(selection.start, input.value.length);
+		const end = Math.min(selection.end, input.value.length);
 		if (
 			input.selectionStart !== start ||
 			input.selectionEnd !== end ||
 			input.selectionDirection !== selection.direction
 		)
 			input.setSelectionRange(start, end, selection.direction);
-	}, [property.key]);
+	};
 
 	const removeEmptyIfLeavingRow = (
 		event: FocusEvent<HTMLElement>,
@@ -269,11 +267,6 @@ function PropertyRow({
 		onDelete();
 		return true;
 	};
-	useEffect(() => {
-		if (!autoFocusName) return;
-		nameInputRef.current?.focus();
-		onNameAutoFocused();
-	}, [autoFocusName, onNameAutoFocused]);
 	return (
 		<div
 			ref={rowRef}
@@ -291,7 +284,7 @@ function PropertyRow({
 					}}
 				/>
 				<Input
-					ref={nameInputRef}
+					ref={attachNameInput}
 					value={property.key}
 					placeholder="Property"
 					variant="ghost"
@@ -428,16 +421,16 @@ function ScalarValue({
 	onRemoveEmptyBlur: (event: FocusEvent<HTMLElement>) => void;
 }) {
 	const [draft, setDraft] = useState(String(property.value));
-	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	const [previousValue, setPreviousValue] = useState(property.value);
 	if (previousValue !== property.value) {
 		setPreviousValue(property.value);
 		setDraft(String(property.value));
 	}
-	useEffect(() => {
-		if (textareaRef.current?.value === draft)
-			resizeTextarea(textareaRef.current);
-	}, [draft]);
+	const attachTextarea = (textarea: HTMLTextAreaElement | null) => {
+		if (textarea?.value !== draft) return;
+		const frame = requestAnimationFrame(() => resizeTextarea(textarea));
+		return () => cancelAnimationFrame(frame);
+	};
 	if (property.type === "number") {
 		return (
 			<Input
@@ -474,15 +467,12 @@ function ScalarValue({
 	}
 	return (
 		<textarea
-			ref={textareaRef}
+			ref={attachTextarea}
 			value={draft}
 			placeholder="Empty"
 			className="block min-h-7 w-full resize-none overflow-hidden bg-transparent px-2 py-1 text-[11px] leading-5 outline-none placeholder:text-muted-foreground"
 			rows={1}
-			onChange={(event) => {
-				setDraft(event.target.value);
-				resizeTextarea(event.currentTarget);
-			}}
+			onChange={(event) => setDraft(event.target.value)}
 			onKeyDown={(event) => {
 				if (
 					event.key === "Escape" &&
@@ -544,12 +534,9 @@ function ScalarValue({
 	);
 }
 
-function resizeTextarea(textarea: HTMLTextAreaElement | null) {
-	requestAnimationFrame(() => {
-		if (!textarea) return;
-		textarea.style.height = "auto";
-		textarea.style.height = `${textarea.scrollHeight}px`;
-	});
+function resizeTextarea(textarea: HTMLTextAreaElement) {
+	textarea.style.height = "auto";
+	textarea.style.height = `${textarea.scrollHeight}px`;
 }
 
 function isEmptyDraftProperty(property: DraftFileProperty) {
