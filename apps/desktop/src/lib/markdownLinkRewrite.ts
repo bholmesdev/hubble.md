@@ -1,3 +1,5 @@
+import { parse, postprocess, preprocess } from "micromark";
+import { decodeString } from "micromark-util-decode-string";
 import {
 	absoluteWorkspacePath,
 	dirname,
@@ -18,6 +20,31 @@ type MarkdownFile = {
 };
 
 export type MovedFileIndex = Map<string, MovedFile>;
+
+/**
+ * Rewrites Markdown and wiki links after sidebar rename/move operations.
+ *
+ * Links are resolved from the file's old path, then written relative to its new
+ * path so folder moves and file moves share one path.
+ */
+export function rewriteMovedLinks({
+	content,
+	filePath,
+	nextPath,
+	workspacePath,
+	movedByOldPath,
+}: {
+	content: string;
+	filePath: string;
+	nextPath: string;
+	workspacePath: string;
+	movedByOldPath: MovedFileIndex;
+}) {
+	const nextContent = rewriteLinkDestinations(content, (destination) =>
+		rebaseLinkDestination(destination, filePath, nextPath, movedByOldPath),
+	);
+	return rewriteWikiLinks(nextContent, workspacePath, movedByOldPath);
+}
 
 /** Splits a link destination into its filesystem path and query/hash suffix. */
 function splitLinkDestination(destination: string): {
@@ -114,24 +141,8 @@ export function pathAfterMove(path: string, movedByOldPath: MovedFileIndex) {
 	return path;
 }
 
-/** Re-bases a link inside a moved Markdown file from the file's new directory. */
-function linkDestinationForMovedSource(
-	destination: string,
-	fromPath: string,
-	toPath: string,
-	movedByOldPath: MovedFileIndex,
-) {
-	if (!isLocalRelativeDestination(destination)) return destination;
-	const { path, suffix } = splitLinkDestination(destination);
-	const linkTarget = absoluteLinkPath(fromPath, path);
-	const nextTarget = pathAfterMove(linkTarget, movedByOldPath);
-	const nextDir = dirname(toPath);
-	if (!nextDir) return destination;
-	return `${relativeLinkPath(nextDir, nextTarget)}${suffix}`;
-}
-
-/** Rewrites a link when its destination is one of the moved Markdown files. */
-function linkDestinationForMovedTarget(
+/** Resolve from the old source once, then write from the new source. */
+function rebaseLinkDestination(
 	destination: string,
 	sourcePath: string,
 	nextSourcePath: string,
@@ -139,80 +150,76 @@ function linkDestinationForMovedTarget(
 ) {
 	if (!isLocalRelativeDestination(destination)) return destination;
 	const { path, suffix } = splitLinkDestination(destination);
-	const linkTarget = absoluteLinkPath(sourcePath, path);
+	let decodedPath: string;
+	try {
+		decodedPath = decodeURIComponent(path);
+	} catch {
+		// An invalid URI must not abort a rename or corrupt the original link.
+		return destination;
+	}
+	const linkTarget = absoluteLinkPath(sourcePath, decodedPath);
 	const nextTarget = pathAfterMove(linkTarget, movedByOldPath);
-	if (nextTarget === linkTarget) return destination;
 	const sourceDir = dirname(nextSourcePath);
 	if (!sourceDir) return destination;
-	return `${relativeLinkPath(sourceDir, nextTarget)}${suffix}`;
+	if (nextTarget === linkTarget && sourceDir === dirname(sourcePath)) {
+		return destination;
+	}
+	const relative = relativeLinkPath(sourceDir, nextTarget);
+	// Encode filesystem names only; query and fragment delimiters keep their meaning.
+	const encoded = relative
+		.split("/")
+		.map((part) =>
+			encodeURIComponent(part).replace(
+				/[!'()*]/g,
+				(character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+			),
+		)
+		.join("/");
+	return `${encoded}${suffix}`;
 }
 
-/** Rewrites Markdown links, images, and HTML src/href destinations in one pass. */
+/** Replace destination tokens without reformatting labels, titles, or surrounding Markdown. */
 function rewriteLinkDestinations(
 	content: string,
 	rewrite: (destination: string) => string,
 ): string {
-	return content
-		.replace(
-			/(!?\[[^\]\n]*\]\()([^)\n]+)(\))/g,
-			(match, open, destination, close) => {
-				const trimmedDestination = destination.trim();
-				// Markdown link titles belong to the link destination, but not to the
-				// filesystem path we resolve for move/rename rewrites.
-				const titledDestination = trimmedDestination.match(
-					/^(\S+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))$/,
-				);
-				const destinationPath = titledDestination?.[1] ?? trimmedDestination;
-				const title = titledDestination?.[2] ?? "";
-				const nextDestination = `${rewrite(destinationPath)}${title}`;
-				return nextDestination === trimmedDestination
-					? match
-					: `${open}${nextDestination}${close}`;
-			},
-		)
-		.replace(
-			/\b(src|href)=(["'])([^"']+)\2/gi,
-			(match, attr, quote, destination) => {
-				const nextDestination = rewrite(destination);
-				return nextDestination === destination
-					? match
-					: `${attr}=${quote}${nextDestination}${quote}`;
-			},
-		);
-}
-
-/** Rewrites links inside files that moved, so unchanged targets still resolve. */
-function rewriteLinksForMovedSource(
-	content: string,
-	fromPath: string,
-	toPath: string,
-	movedByOldPath: MovedFileIndex,
-) {
-	return rewriteLinkDestinations(content, (destination) =>
-		linkDestinationForMovedSource(
-			destination,
-			fromPath,
-			toPath,
-			movedByOldPath,
-		),
+	const events = postprocess(
+		parse()
+			.document()
+			.write(preprocess()(content, undefined, true)),
 	);
-}
-
-/** Rewrites links in any file that pointed to moved Markdown files. */
-function rewriteLinksToMovedTargets(
-	content: string,
-	sourcePath: string,
-	nextSourcePath: string,
-	movedByOldPath: MovedFileIndex,
-) {
-	return rewriteLinkDestinations(content, (destination) =>
-		linkDestinationForMovedTarget(
-			destination,
-			sourcePath,
-			nextSourcePath,
-			movedByOldPath,
-		),
-	);
+	const edits: { start: number; end: number; text: string }[] = [];
+	for (const [kind, token] of events) {
+		if (kind !== "enter") continue;
+		const start = token.start.offset;
+		const end = token.end.offset;
+		if (
+			token.type === "resourceDestinationString" ||
+			token.type === "definitionDestinationString"
+		) {
+			const destination = decodeString(content.slice(start, end));
+			const next = rewrite(destination);
+			if (next !== destination) edits.push({ start, end, text: next });
+		} else if (token.type === "htmlText" || token.type === "htmlFlow") {
+			const html = content.slice(start, end);
+			for (const match of html.matchAll(/\b(src|href)=(["'])([^"']+)\2/gi)) {
+				const next = rewrite(match[3]);
+				if (next === match[3]) continue;
+				const valueStart = start + (match.index ?? 0) + match[1].length + 2;
+				edits.push({
+					start: valueStart,
+					end: valueStart + match[3].length,
+					text: next,
+				});
+			}
+		}
+	}
+	// All offsets refer to the original content, so edit from the end backwards.
+	let result = content;
+	for (const edit of edits.sort((a, b) => b.start - a.start)) {
+		result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+	}
+	return result;
 }
 
 /** Rewrites wiki links because their destinations are workspace-relative. */
@@ -232,45 +239,4 @@ function rewriteWikiLinks(
 			return `[[${relativeWorkspacePath(movedTarget.toPath, workspacePath)}${title}]]`;
 		},
 	);
-}
-
-/**
- * Rewrites Markdown and wiki links after sidebar rename/move operations.
- *
- * Links are resolved from the file's old path, then written relative to its new
- * path so folder moves and file moves share one path.
- */
-export function rewriteMovedLinks({
-	content,
-	filePath,
-	nextPath,
-	workspacePath,
-	movedByOldPath,
-}: {
-	content: string;
-	filePath: string;
-	nextPath: string;
-	workspacePath: string;
-	movedByOldPath: MovedFileIndex;
-}) {
-	const movedSource = movedByOldPath.get(
-		normalizePath(filePath).toLocaleLowerCase(),
-	);
-	let nextContent = rewriteLinksToMovedTargets(
-		content,
-		filePath,
-		nextPath,
-		movedByOldPath,
-	);
-	// Moved files also need their own relative links re-based from their new
-	// directory, even when the referenced target did not move.
-	if (movedSource) {
-		nextContent = rewriteLinksForMovedSource(
-			nextContent,
-			movedSource.fromPath,
-			movedSource.toPath,
-			movedByOldPath,
-		);
-	}
-	return rewriteWikiLinks(nextContent, workspacePath, movedByOldPath);
 }
