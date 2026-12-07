@@ -30,6 +30,7 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.json",
 		"typecheck": "tsc -p tsconfig.json --noEmit",
+		"test": "vitest run",
 		"dev": "tsc -p tsconfig.json --watch --preserveWatchOutput"
 	},
 	"dependencies": {
@@ -37,6 +38,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^25.5.0",
-		"typescript": "~5.8.3"
+		"typescript": "~5.8.3",
+		"vitest": "^3.2.4"
 	}
 }

@@ -2,6 +2,7 @@ export type LocalFile = {
 	relativePath: string;
 	content: string;
 	hash: string;
+	mtimeMs: number;
 };
 
 export type LocalAsset = {
@@ -9,10 +10,18 @@ export type LocalAsset = {
 	hash: string;
 };
 
+export type WriteFileOptions = {
+	mtimeMs?: number;
+};
+
 /** Platform-agnostic filesystem interface for sync operations */
 export interface FileSystem {
 	readFile(path: string): Promise<string>;
-	writeFile(path: string, content: string): Promise<void>;
+	writeFile(
+		path: string,
+		content: string,
+		options?: WriteFileOptions,
+	): Promise<void>;
 	deleteFile(path: string): Promise<void>;
 	readFileOrNull(path: string): Promise<string | null>;
 	ensureDir(path: string): Promise<void>;

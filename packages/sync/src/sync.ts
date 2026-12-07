@@ -7,7 +7,7 @@ import {
 	writeCloudSyncConfig,
 	writeSyncState,
 } from "./config.js";
-import type { FileSystem, InitFileSystem } from "./fs.js";
+import type { FileSystem, InitFileSystem, LocalFile } from "./fs.js";
 import type {
 	CloudSyncConfig,
 	FileState,
@@ -82,22 +82,37 @@ export async function sync(
 	const nextFiles: Record<string, FileState> = { ...state.files };
 	const now = Date.now();
 
-	async function pushLocal(path: string, hash: string, content: string) {
+	async function pushLocal(local: LocalFile) {
 		await backend.pushFile({
 			workspaceId,
-			path,
-			contentHash: hash,
-			content,
+			path: local.relativePath,
+			contentHash: local.hash,
+			content: local.content,
 			deviceId,
+			sourceModifiedAt: local.mtimeMs,
 		});
-		nextFiles[path] = { hash, lastSyncedAt: now };
-		result.pushed.push(path);
+		nextFiles[local.relativePath] = {
+			hash: local.hash,
+			lastSyncedAt: now,
+		};
+		result.pushed.push(local.relativePath);
 	}
 
 	async function ensureParentDir(path: string) {
 		const slash = path.lastIndexOf("/");
 		if (slash > 0)
 			await fs.ensureDir(`${workspacePath}/${path.slice(0, slash)}`);
+	}
+
+	async function writePulledFile(
+		path: string,
+		content: string,
+		sourceModifiedAt?: number,
+	) {
+		await ensureParentDir(path);
+		await fs.writeFile(`${workspacePath}/${path}`, content, {
+			mtimeMs: sourceModifiedAt,
+		});
 	}
 
 	// --- Process files that exist locally ---
@@ -111,7 +126,7 @@ export async function sync(
 			// Only re-push if genuinely modified since last sync.
 			// When prev is missing (untracked), honor the tombstone.
 			if (prev && prev.hash !== local.hash) {
-				await pushLocal(local.relativePath, local.hash, local.content);
+				await pushLocal(local);
 			} else {
 				await fs.deleteFile(`${workspacePath}/${local.relativePath}`);
 				delete nextFiles[local.relativePath];
@@ -121,7 +136,7 @@ export async function sync(
 		}
 
 		if (!remote) {
-			await pushLocal(local.relativePath, local.hash, local.content);
+			await pushLocal(local);
 			continue;
 		}
 
@@ -130,10 +145,13 @@ export async function sync(
 
 		if (diverged && localChanged) {
 			const conflictName = toConflictName(local.relativePath);
-			await fs.writeFile(`${workspacePath}/${conflictName}`, local.content);
-			await fs.writeFile(
-				`${workspacePath}/${local.relativePath}`,
+			await fs.writeFile(`${workspacePath}/${conflictName}`, local.content, {
+				mtimeMs: local.mtimeMs,
+			});
+			await writePulledFile(
+				local.relativePath,
 				remote.content,
+				remote.sourceModifiedAt,
 			);
 			nextFiles[local.relativePath] = {
 				hash: remote.contentHash,
@@ -141,9 +159,10 @@ export async function sync(
 			};
 			result.conflicts.push(local.relativePath);
 		} else if (diverged) {
-			await fs.writeFile(
-				`${workspacePath}/${local.relativePath}`,
+			await writePulledFile(
+				local.relativePath,
 				remote.content,
+				remote.sourceModifiedAt,
 			);
 			nextFiles[local.relativePath] = {
 				hash: remote.contentHash,
@@ -151,7 +170,7 @@ export async function sync(
 			};
 			result.pulled.push(local.relativePath);
 		} else if (localChanged) {
-			await pushLocal(local.relativePath, local.hash, local.content);
+			await pushLocal(local);
 		} else {
 			result.unchanged++;
 		}
@@ -164,8 +183,7 @@ export async function sync(
 		const remote = remoteByPath.get(path);
 		if (remote && !remote.deleted && remote.contentHash !== prev.hash) {
 			// Remote edited since last sync — pull back to preserve others' edits
-			await ensureParentDir(path);
-			await fs.writeFile(`${workspacePath}/${path}`, remote.content);
+			await writePulledFile(path, remote.content, remote.sourceModifiedAt);
 			nextFiles[path] = { hash: remote.contentHash, lastSyncedAt: now };
 			result.pulled.push(path);
 		} else if (remote && !remote.deleted) {
@@ -189,8 +207,7 @@ export async function sync(
 		if (localByPath.has(remote.path)) continue;
 		if (state.files[remote.path]) continue; // local delete, handled above
 
-		await ensureParentDir(remote.path);
-		await fs.writeFile(`${workspacePath}/${remote.path}`, remote.content);
+		await writePulledFile(remote.path, remote.content, remote.sourceModifiedAt);
 		nextFiles[remote.path] = { hash: remote.contentHash, lastSyncedAt: now };
 		result.pulled.push(remote.path);
 	}

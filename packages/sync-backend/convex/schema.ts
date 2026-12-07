@@ -12,7 +12,10 @@ export default defineSchema({
 		path: v.string(),
 		contentHash: v.string(),
 		content: v.string(),
+		// Server clock for sync queries / since-filters. Distinct from the
+		// source device's filesystem mtime, which lives in sourceModifiedAt.
 		updatedAt: v.number(),
+		sourceModifiedAt: v.optional(v.number()),
 		deviceId: v.string(),
 		deleted: v.boolean(),
 	})
