@@ -49,4 +49,20 @@ describe("resolveRelativeLinkPath", () => {
 			}),
 		).toBe("/outside.md");
 	});
+
+	it.each([
+		["meeting%20notes.md", "meeting notes.md"],
+		["caf%C3%A9.md", "café.md"],
+		["report%23draft%3Fv2.md?view=full#heading", "report#draft?v2.md"],
+		["literal%2520name.md", "literal%20name.md"],
+		["literal%ZZ.md", "literal%ZZ.md"],
+	])("resolves encoded filenames in %s", (href, filename) => {
+		expect(
+			resolveRelativeLinkPath({
+				href,
+				currentFilePath: "/workspace/docs/current.md",
+				workspacePath: "/workspace",
+			}),
+		).toBe(`/workspace/docs/${filename}`);
+	});
 });
