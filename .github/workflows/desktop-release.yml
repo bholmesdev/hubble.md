@@ -5,6 +5,11 @@ on:
     tags:
       - "desktop-v*"
   workflow_dispatch:
+    inputs:
+      windows_signing_dry_run:
+        description: Build, sign, and verify Windows installers without publishing a GitHub Release
+        type: boolean
+        default: false
 
 jobs:
   prepare-release:
@@ -57,7 +62,11 @@ jobs:
   release-macos:
     name: Build and publish desktop app (macOS)
     needs: prepare-release
-    if: always() && (github.event_name == 'workflow_dispatch' || needs.prepare-release.result == 'success')
+    if: |
+      always() && (
+        (github.event_name == 'push' && needs.prepare-release.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.windows_signing_dry_run != true)
+      )
     runs-on: macos-latest
     permissions:
       contents: write
@@ -182,7 +191,11 @@ jobs:
   release-windows:
     name: Build and publish desktop app (Windows ${{ matrix.arch }})
     needs: prepare-release
-    if: github.event_name == 'push'
+    if: |
+      always() && (
+        (github.event_name == 'push' && needs.prepare-release.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.windows_signing_dry_run == true)
+      )
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -192,6 +205,7 @@ jobs:
           - arm64
     permissions:
       contents: write
+      id-token: write
 
     steps:
       - name: Checkout repository
@@ -219,6 +233,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify tag matches desktop version
+        if: github.event_name == 'push'
         shell: bash
         run: |
           VERSION="$(node -p "require('./apps/desktop/package.json').version")"
@@ -228,15 +243,105 @@ jobs:
             exit 1
           fi
 
-      - name: Build and publish release
+      - name: Azure login (OIDC)
+        if: vars.WINDOWS_SIGNING_ENABLED == 'true' && vars.AZURE_SUBSCRIPTION_ID != ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Azure login (OIDC, no subscription)
+        if: vars.WINDOWS_SIGNING_ENABLED == 'true' && vars.AZURE_SUBSCRIPTION_ID == ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Build Windows installer
+        shell: bash
+        env:
+          # Diagrams ship only in builds with a tldraw license key.
+          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+          WINDOWS_SIGNING_ENABLED: ${{ vars.WINDOWS_SIGNING_ENABLED }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_ARTIFACT_SIGNING_PUBLISHER_NAME: ${{ vars.AZURE_ARTIFACT_SIGNING_PUBLISHER_NAME }}
+          AZURE_ARTIFACT_SIGNING_ENDPOINT: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+          AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME }}
+          AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME: ${{ vars.AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME }}
+        run: |
+          set -euo pipefail
+          pnpm --filter @hubble.md/desktop... --if-present build
+
+          builder_args=(--win --${{ matrix.arch }} --publish never)
+          if [ "${WINDOWS_SIGNING_ENABLED:-}" = "true" ]; then
+            for required in \
+              AZURE_CLIENT_ID \
+              AZURE_TENANT_ID \
+              AZURE_ARTIFACT_SIGNING_PUBLISHER_NAME \
+              AZURE_ARTIFACT_SIGNING_ENDPOINT \
+              AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME \
+              AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME
+            do
+              if [ -z "${!required:-}" ]; then
+                echo "Missing required repository variable: $required"
+                exit 1
+              fi
+            done
+
+            # electron-builder 26 Invoke-TrustedSigning uses DefaultAzureCredential.
+            # After azure/login, AzureCliCredential supplies the OIDC session.
+            builder_args+=(
+              -c.win.forceCodeSigning=true
+              -c.win.azureSignOptions.publisherName="$AZURE_ARTIFACT_SIGNING_PUBLISHER_NAME"
+              -c.win.azureSignOptions.endpoint="$AZURE_ARTIFACT_SIGNING_ENDPOINT"
+              -c.win.azureSignOptions.codeSigningAccountName="$AZURE_ARTIFACT_SIGNING_ACCOUNT_NAME"
+              -c.win.azureSignOptions.certificateProfileName="$AZURE_ARTIFACT_SIGNING_CERTIFICATE_PROFILE_NAME"
+            )
+          fi
+
+          pnpm --filter @hubble.md/desktop exec electron-builder "${builder_args[@]}"
+
+      - name: Verify Windows Authenticode signatures
+        if: vars.WINDOWS_SIGNING_ENABLED == 'true'
+        shell: pwsh
+        env:
+          AZURE_ARTIFACT_SIGNING_PUBLISHER_NAME: ${{ vars.AZURE_ARTIFACT_SIGNING_PUBLISHER_NAME }}
+        run: |
+          ./scripts/verify-windows-signatures.ps1 `
+            -ReleaseDir apps/desktop/release `
+            -PublisherName $env:AZURE_ARTIFACT_SIGNING_PUBLISHER_NAME
+
+      - name: Upload Windows assets to GitHub Release
+        if: github.event_name == 'push'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          # Diagrams ship only in builds with a tldraw license key.
-          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
         run: |
-          pnpm --filter @hubble.md/desktop... --if-present build
-          pnpm --filter @hubble.md/desktop exec electron-builder --win --${{ matrix.arch }} --publish always
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(apps/desktop/release/hubble_*_${{ matrix.arch }}.exe)
+          blockmaps=(apps/desktop/release/hubble_*_${{ matrix.arch }}.exe.blockmap)
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "No Windows installer found for arch ${{ matrix.arch }}"
+            exit 1
+          fi
+          upload=("${assets[@]}" "${blockmaps[@]}")
+          # latest.yml is shared across arch jobs; last writer wins (same as electron-builder).
+          if [ -f apps/desktop/release/latest.yml ]; then
+            upload+=(apps/desktop/release/latest.yml)
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${upload[@]}" --clobber
+
+      - name: Upload Windows dry-run artifacts
+        if: github.event_name == 'workflow_dispatch' && inputs.windows_signing_dry_run == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-signed-${{ matrix.arch }}
+          path: apps/desktop/release/hubble_*_${{ matrix.arch }}.exe
+          if-no-files-found: error
 
   publish-winget:
     name: Submit WinGet update
