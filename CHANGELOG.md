@@ -8,6 +8,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 ## [Unreleased]
 
 ### Added
+- Windows desktop installers can be Authenticode-signed in release CI so downloads show a verified publisher.
 
 ### Changed
 

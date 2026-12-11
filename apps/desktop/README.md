@@ -53,3 +53,6 @@ Production updates use GitHub Releases on `bholmesdev/hubble.md`, built by the
 In-app auto-updates are currently macOS-only; Windows and Linux users update by
 installing the latest release.
 
+Windows Authenticode signing (Azure Artifact Signing) is documented in
+[`WINDOWS_SIGNING.md`](./WINDOWS_SIGNING.md).
+
