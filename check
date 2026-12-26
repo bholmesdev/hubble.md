@@ -13,6 +13,33 @@ fi
 case "$jar" in /*) ;; *) jar="$PWD/$jar" ;; esac
 run=$(mktemp -d)
 trap 'rm -rf "$run"' EXIT
-cp spec/Identity.tla spec/Identity.cfg "$run/"
+cp spec/*.tla spec/*.cfg "$run/"
 cd "$run"
-java -XX:+UseParallelGC -Xmx1g -cp "$jar" tlc2.TLC -workers 2 -noGenerateSpecTE "$@" Identity
+tlc() {
+  java -XX:+UseParallelGC -Xmx1g -cp "$jar" tlc2.TLC -workers 2 -noGenerateSpecTE "$@"
+}
+
+# Check for the particular violation, so a broken spec cannot pass a negative test.
+counterexample() {
+  echo "Checking expected counterexample: $1"
+  if tlc -config "$1.cfg" Observation > "$1.log" 2>&1; then
+    echo "Expected $1 to fail" >&2
+    exit 1
+  fi
+  if ! grep -Fq "$2" "$1.log"; then
+    cat "$1.log" >&2
+    exit 1
+  fi
+  if [ "$traces" = yes ]; then cat "$1.log"; fi
+}
+
+traces=no
+if [ "$#" -eq 0 ] || [ "$1" = "--traces" ]; then
+  if [ "$#" -gt 0 ]; then traces=yes; shift; fi
+  counterexample MovesOnly 'Invariant NeverEmpty is violated'
+  counterexample NoSweep 'Temporal property Convergence was violated'
+fi
+for model in Identity Observation; do
+  echo "Checking $model"
+  tlc "$@" "$model"
+done
