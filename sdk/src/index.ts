@@ -48,7 +48,7 @@ export type Update =
 export interface ConnectOptions {
   stateDir?: string;
   /** Explicitly opt into launching a trusted bundled executable when absent. */
-  binary?: string;
+  binary?: string | (() => string);
 }
 export interface SubscribeOptions {
   after?: number;
@@ -168,7 +168,11 @@ export class SimpleSync {
       )
         throw error;
       const child = spawn(
-        resolve(options.binary),
+        resolve(
+          typeof options.binary === "function"
+            ? options.binary()
+            : options.binary,
+        ),
         ["--state", client.stateDir, "daemon"],
         { detached: true, stdio: "ignore" },
       );

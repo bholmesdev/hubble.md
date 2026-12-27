@@ -1,6 +1,6 @@
 {
   "name": "@simple-sync/client",
-  "version": "0.0.1-alpha.1",
+  "version": "0.0.1-alpha.2",
   "description": "Typed local Simple Sync subscriptions for Node and Electron main processes",
   "type": "module",
   "exports": {
@@ -11,7 +11,8 @@
   },
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist/index.*",
+    "dist/view.*"
   ],
   "engines": {
     "node": ">=22"
