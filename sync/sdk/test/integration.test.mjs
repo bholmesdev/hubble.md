@@ -484,7 +484,10 @@ test(
     await sleep(650);
     assert.equal(cli("daemon-status").pid, pid);
     await waitForExit(pid);
-    await assert.rejects(stat(join(stateDir, "ss.sock")), { code: "ENOENT" });
+    await assert.rejects(
+      stat(join(stateDir, process.platform === "win32" ? "ss.pipe" : "ss.sock")),
+      { code: "ENOENT" },
+    );
 
     await writeFile(note, "new");
     const resumed = folder.subscribe({ reconnect: false });

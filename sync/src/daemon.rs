@@ -420,8 +420,8 @@ mod win {
     };
     use windows_sys::Win32::{
         Foundation::{
-            CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
-            HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+            CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, GENERIC_READ,
+            GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
         },
         Security::{
             ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
@@ -441,8 +441,9 @@ mod win {
         },
         System::{
             Pipes::{
-                ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-                PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
+                ConnectNamedPipe, CreateNamedPipeW, PIPE_NOWAIT, PIPE_READMODE_BYTE,
+                PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+                SetNamedPipeHandleState, WaitNamedPipeW,
             },
             SystemServices::ACCESS_ALLOWED_ACE_TYPE,
             Threading::{GetCurrentProcess, OpenProcessToken},
@@ -696,17 +697,22 @@ mod win {
         ))
     }
 
-    fn create_pipe(name: &str, first: bool) -> Result<File> {
+    fn create_pipe(name: &str, first: bool, nowait: bool) -> Result<File> {
         let (attrs, sd) = pipe_attrs()?;
-        let mut mode = PIPE_ACCESS_DUPLEX;
+        let mut open_mode = PIPE_ACCESS_DUPLEX;
         if first {
-            mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+            open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+        }
+        let mut pipe_mode =
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
+        if nowait {
+            pipe_mode |= PIPE_NOWAIT;
         }
         let handle = unsafe {
             CreateNamedPipeW(
                 wide(name).as_ptr(),
-                mode,
-                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                open_mode,
+                pipe_mode,
                 PIPE_UNLIMITED_INSTANCES,
                 65536,
                 65536,
@@ -721,7 +727,25 @@ mod win {
         Ok(unsafe { File::from_raw_handle(handle as RawHandle) })
     }
 
+    fn set_blocking(pipe: &File) -> Result<()> {
+        let handle = std::os::windows::io::AsRawHandle::as_raw_handle(pipe) as HANDLE;
+        let mode = PIPE_READMODE_BYTE | PIPE_WAIT;
+        let ok = unsafe { SetNamedPipeHandleState(handle, &mode, ptr::null(), ptr::null()) };
+        if ok == 0 {
+            return Err(last_error(
+                "could not restore blocking Hubble Sync pipe I/O",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn run(state: PathBuf, interval: u64) -> Result<()> {
+        let seconds = std::env::var("HUBBLE_SYNC_IDLE_TIMEOUT_SECS")
+            .unwrap_or_else(|_| "0".into())
+            .parse::<u32>()
+            .context("expected an idle timeout in seconds")?;
+        ensure!(seconds <= 86400, "idle timeout cannot exceed one day");
+        let timeout = (seconds > 0).then_some(Duration::from_secs(seconds.into()));
         fs::create_dir_all(&state)?;
         restrict(&state)?;
         private(&state)?;
@@ -741,21 +765,57 @@ mod win {
             })?;
         }
         let name = pipe_name(&state)?;
-        fs::write(state.join(PIPE_FILE), &name)?;
-        restrict(&state.join(PIPE_FILE))?;
+        let marker = state.join(PIPE_FILE);
+        fs::write(&marker, &name)?;
+        restrict(&marker)?;
         eprintln!("Hubble Sync listening on {name}");
         let mut first = true;
+        let mut idle_since = None;
         loop {
-            let pipe = create_pipe(&name, first)?;
+            // Named pipes have no poll(). Nonblocking accept lets an idle
+            // SDK-launched daemon notice the timeout without a client.
+            let pipe = create_pipe(&name, first, timeout.is_some())?;
             first = false;
             let handle = std::os::windows::io::AsRawHandle::as_raw_handle(&pipe) as HANDLE;
-            let connected = unsafe { ConnectNamedPipe(handle, ptr::null_mut()) };
-            if connected == 0 {
+            let mut accepted = false;
+            loop {
+                let connected = unsafe { ConnectNamedPipe(handle, ptr::null_mut()) };
+                if connected != 0 {
+                    accepted = true;
+                    break;
+                }
                 let code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
-                if code != ERROR_PIPE_CONNECTED {
-                    eprintln!("Accept failed: {code}");
+                if code == ERROR_PIPE_CONNECTED {
+                    accepted = true;
+                    break;
+                }
+                if let Some(timeout) = timeout
+                    && code == ERROR_PIPE_LISTENING
+                {
+                    let idle = Arc::strong_count(&service) == 1
+                        && service.workers.lock().unwrap().is_empty();
+                    if idle {
+                        let started = idle_since.get_or_insert_with(std::time::Instant::now);
+                        if started.elapsed() >= timeout {
+                            fs::remove_file(&marker)?;
+                            return Ok(());
+                        }
+                    } else {
+                        idle_since = None;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
                     continue;
                 }
+                eprintln!("Accept failed: {code}");
+                idle_since = None;
+                break;
+            }
+            if !accepted {
+                continue;
+            }
+            idle_since = None;
+            if timeout.is_some() {
+                set_blocking(&pipe)?;
             }
             if Arc::strong_count(&service) > 128 {
                 continue;
