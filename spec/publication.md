@@ -6,7 +6,7 @@
 
 One apparent disappearance can be a [torn scan](observation.md). The observer computes which previously indexed IDs are missing. If there are any, it takes a fresh observation against the **same committed index**. The sets of missing IDs must agree exactly. Commit the second result, including any other edits. On disagreement, interruption or root failure, discard both candidates. A validated scan requires two traversals in the CLI, so a deletion can cost four.
 
-This is a local policy. Two observations can both be wrong under sustained concurrent moves. Simple Sync cannot infer that every apparent deletion was intended by a user. No operation here deletes a user's file or propagates a deletion to another device.
+This is a local policy. Two observations can both be wrong under sustained concurrent moves. Hubble Sync cannot infer that every apparent deletion was intended by a user. No operation here deletes a user's file or propagates a deletion to another device.
 
 ## Publication and replay
 

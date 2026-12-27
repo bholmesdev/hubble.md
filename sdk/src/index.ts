@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
@@ -85,7 +86,7 @@ function retryable(error: unknown) {
 }
 
 function disconnected() {
-  return Object.assign(new Error("Simple Sync daemon disconnected"), {
+  return Object.assign(new Error("Hubble Sync daemon disconnected"), {
     code: "ECONNRESET",
   });
 }
@@ -99,7 +100,7 @@ async function* frames<T>(
   const info = await stat(state);
   if (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) {
     throw new ProtocolError(
-      "Expected a private Simple Sync state directory owned by this user",
+      "Expected a private Hubble Sync state directory owned by this user",
     );
   }
   signal.throwIfAborted();
@@ -124,17 +125,17 @@ async function* frames<T>(
         const msg = JSON.parse(line);
         if (msg.version !== 1)
           throw new ProtocolError(
-            `Incompatible Simple Sync daemon protocol ${msg.version}. Expected 1. Update and restart Simple Sync.`,
+            `Incompatible Hubble Sync daemon protocol ${msg.version}. Expected 1. Update and restart Hubble Sync.`,
           );
         if (msg.error) throw new ProtocolError(msg.error);
         // A new daemon may own the socket when a subscription reconnects.
         const alpha = /^0\.0\.1-alpha\.([1-9]\d*)$/.exec(msg.release);
         if (!alpha || Number(alpha[1]) < 4 || msg.schema !== 2)
           throw new ProtocolError(
-            `Incompatible Simple Sync daemon (release ${msg.release ?? "unknown"}, schema ${msg.schema ?? "unknown"}). Update and restart Simple Sync. Expected 0.0.1-alpha.4 or later in this alpha series with schema 2.`,
+            `Incompatible Hubble Sync daemon (release ${msg.release ?? "unknown"}, schema ${msg.schema ?? "unknown"}). Update and restart Hubble Sync. Expected 0.0.1-alpha.4 or later in this alpha series with schema 2.`,
           );
         if (!("result" in msg))
-          throw new ProtocolError("Malformed Simple Sync response");
+          throw new ProtocolError("Malformed Hubble Sync response");
         yield msg.result as T;
       }
     }
@@ -149,7 +150,14 @@ async function first<T>(input: AsyncGenerator<T>): Promise<T> {
   throw disconnected();
 }
 
-export class SimpleSync {
+// Match the CLI so a pre-rename daemon and its index remain discoverable.
+function defaultStateDir() {
+  const current = join(homedir(), ".hubble-sync");
+  const legacy = join(homedir(), ".simple-sync");
+  return !existsSync(current) && existsSync(legacy) ? legacy : current;
+}
+
+export class HubbleSync {
   private readonly controller = new AbortController();
   private readonly request: Request;
 
@@ -164,14 +172,12 @@ export class SimpleSync {
       );
   }
 
-  static async connect(options: ConnectOptions = {}): Promise<SimpleSync> {
-    const client = new SimpleSync(
-      resolve(
-        options.stateDir ??
-          process.env.SIMPLE_SYNC_STATE ??
-          join(homedir(), ".simple-sync"),
-      ),
-    );
+  static async connect(options: ConnectOptions = {}): Promise<HubbleSync> {
+    const state =
+      options.stateDir ??
+      process.env.HUBBLE_SYNC_STATE ??
+      process.env.SIMPLE_SYNC_STATE;
+    const client = new HubbleSync(resolve(state ?? defaultStateDir()));
     try {
       await client.status();
     } catch (error) {

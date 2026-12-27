@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
-import { SimpleSync, FolderView, ProtocolError } from "../dist/index.js";
+import { HubbleSync, FolderView, ProtocolError } from "../dist/index.js";
 
 const binary = fileURLToPath(
-  new URL("../../target/debug/simple-sync", import.meta.url),
+  new URL("../../target/debug/hubble-sync", import.meta.url),
 );
 const options = { timeout: 20000 };
 
@@ -18,7 +18,7 @@ async function setup(t) {
   const stateDir = join(dir, "db");
   const path = join(dir, "notes");
   await mkdir(path);
-  const start = () => SimpleSync.connect({ stateDir, binary });
+  const start = () => HubbleSync.connect({ stateDir, binary });
   const cli = (...args) =>
     JSON.parse(
       execFileSync(binary, ["--state", stateDir, ...args], {
@@ -193,7 +193,7 @@ test(
     const { chmod } = await import("node:fs/promises");
     await chmod(stateDir, 0o755);
     try {
-      await assert.rejects(SimpleSync.connect({ stateDir }), ProtocolError);
+      await assert.rejects(HubbleSync.connect({ stateDir }), ProtocolError);
     } finally {
       await chmod(stateDir, 0o700);
     }
@@ -222,11 +222,11 @@ test("rejects old releases, unversioned daemons and incompatible schemas before 
   });
   for (let i = 0; i < 3; i++) {
     await assert.rejects(
-      SimpleSync.connect({ stateDir: dir, binary }),
+      HubbleSync.connect({ stateDir: dir, binary }),
       ProtocolError,
     );
   }
-  const client = await SimpleSync.connect({ stateDir: dir });
+  const client = await HubbleSync.connect({ stateDir: dir });
   client.close();
 });
 
@@ -309,8 +309,8 @@ test(
         "--input-type=module",
         "-e",
         `
-   import {SimpleSync} from "./dist/index.js";
-   const c=await SimpleSync.connect({stateDir:process.argv[1]});
+   import {HubbleSync} from "./dist/index.js";
+   const c=await HubbleSync.connect({stateDir:process.argv[1]});
    for await (const update of c.folder(process.argv[2]).subscribe()) console.log(update.type);
  `,
         stateDir,
@@ -341,5 +341,58 @@ test(
     );
     abort.abort();
     await waitForObservers(client, 0);
+  },
+);
+
+test(
+  "CLI and SDK select the same state before and after the rename",
+  options,
+  async (t) => {
+    const home = await mkdtemp("/tmp/hubble-home-");
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const env = { ...process.env, HOME: home };
+    delete env.SIMPLE_SYNC_STATE;
+    delete env.HUBBLE_SYNC_STATE;
+    const current = join(home, ".hubble-sync");
+    const legacy = join(home, ".simple-sync");
+    const root = join(home, "notes");
+    await mkdir(root);
+    const cli = (...args) =>
+      JSON.parse(execFileSync(binary, args, { env, encoding: "utf8" }));
+    const sdk = () =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `
+    import { HubbleSync } from "./dist/index.js";
+    const client = await HubbleSync.connect({binary:process.argv[1]});
+    const {pid} = await client.status();
+    try {
+      console.log(JSON.stringify([client.stateDir,await client.listFolders()]));
+    } finally {
+      client.close();
+      process.kill(pid);
+    }
+  `,
+            binary,
+          ],
+          { cwd: new URL("../", import.meta.url), env, encoding: "utf8" },
+        ),
+      );
+    await mkdir(legacy, { mode: 0o700 });
+    const folder = cli("add", root);
+    const [chosen, folders] = sdk();
+    assert.equal(chosen, legacy);
+    assert.equal(folders[0].id, folder.id);
+    await mkdir(current, { mode: 0o700 });
+    assert.deepEqual(cli("list"), []);
+    assert.deepEqual(sdk(), [current, []]);
+    env.SIMPLE_SYNC_STATE = legacy;
+    env.HUBBLE_SYNC_STATE = join(home, "custom");
+    assert.deepEqual(cli("list"), []);
+    assert.deepEqual(sdk(), [env.HUBBLE_SYNC_STATE, []]);
   },
 );

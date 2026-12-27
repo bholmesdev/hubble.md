@@ -88,7 +88,7 @@ impl Store {
         let schema: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
         ensure!(
             (0..=SCHEMA_VERSION).contains(&schema),
-            "unsupported Simple Sync index schema {schema}; expected {SCHEMA_VERSION}"
+            "unsupported Hubble Sync index schema {schema}; expected {SCHEMA_VERSION}"
         );
         db.execute_batch(
             "PRAGMA journal_mode=WAL;

@@ -15,10 +15,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { version } = JSON.parse(readFileSync(join(root, "sdk/package.json")));
 const target = `${process.platform}-${process.arch}`;
-const archive = `simple-sync-${version}.tgz`;
+const archive = `hubble-sync-${version}.tgz`;
 const registry = join(root, "target/npm/registry");
 const main = join(registry, archive);
-const native = join(registry, `simple-sync-${target}-${version}.tgz`);
+const native = join(registry, `hubble-sync-${target}-${version}.tgz`);
 const local = join(root, "target/npm/local", target, archive);
 
 function temp(t) {
@@ -42,12 +42,12 @@ function install(t, ...packages) {
     ],
     { cwd },
   );
-  writeFileSync(join(cwd, "app.mjs"), 'export * from "simple-sync";');
+  writeFileSync(join(cwd, "app.mjs"), 'export * from "hubble-sync";');
   writeFileSync(
     join(cwd, "check.mts"),
     `
-    import { SimpleSync, type Update } from "simple-sync";
-    const c: SimpleSync = await SimpleSync.connect();
+    import { HubbleSync, type Update } from "hubble-sync";
+    const c: HubbleSync = await HubbleSync.connect();
     const events: AsyncGenerator<Update> = (await c.openFolder(".")).subscribe();
   `,
   );
@@ -75,7 +75,7 @@ test("packed clients share one daemon and receive real filesystem changes", asyn
   const dir = temp(t);
   const stateDir = join(dir, "state");
   await assert.rejects(
-    thin.SimpleSync.connect({ stateDir }),
+    thin.HubbleSync.connect({ stateDir }),
     /optional dependencies/,
   );
   for (const app of [localApp, registryApp]) {
@@ -83,14 +83,14 @@ test("packed clients share one daemon and receive real filesystem changes", asyn
       execFileSync(app.binaryPath(), ["--version"], {
         encoding: "utf8",
       }).trim(),
-      `simple-sync ${version}`,
+      `hubble-sync ${version}`,
     );
   }
-  const client = await localApp.SimpleSync.connect({ stateDir });
+  const client = await localApp.HubbleSync.connect({ stateDir });
   const { pid } = await client.status();
   try {
     for (const app of [registryApp, thin]) {
-      const other = await app.SimpleSync.connect({ stateDir });
+      const other = await app.HubbleSync.connect({ stateDir });
       assert.equal((await other.status()).pid, pid);
       other.close();
     }
@@ -124,8 +124,8 @@ test("incompatible IPC fails before resolving a fallback binary", async (t) => {
   );
   try {
     await assert.rejects(
-      app.SimpleSync.connect({ stateDir }),
-      /Incompatible Simple Sync daemon/,
+      app.HubbleSync.connect({ stateDir }),
+      /Incompatible Hubble Sync daemon/,
     );
   } finally {
     server.close();

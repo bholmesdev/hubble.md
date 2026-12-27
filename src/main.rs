@@ -2,9 +2,9 @@ mod daemon;
 mod observer;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
+use hubble_sync::store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use simple_sync::store::Store;
 use std::{
     io::{self, Write},
     path::PathBuf,
@@ -26,7 +26,7 @@ struct Cli {
 #[derive(Subcommand, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Command {
-    /// Run a shared local service for every registered Folder
+    /// Run the shared Hubble Sync daemon
     Daemon {
         #[arg(long,default_value_t=60,value_parser=clap::value_parser!(u64).range(1..=86400))]
         interval: u64,
@@ -82,8 +82,21 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let state = cli
         .state
+        .or_else(|| std::env::var_os("HUBBLE_SYNC_STATE").map(PathBuf::from))
         .or_else(|| std::env::var_os("SIMPLE_SYNC_STATE").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".simple-sync")))
+        .or_else(|| {
+            std::env::var_os("HOME").map(|p| {
+                let home = PathBuf::from(p);
+                let current = home.join(".hubble-sync");
+                let legacy = home.join(".simple-sync");
+                // Keep the original index and live socket together across the rename.
+                if !current.exists() && legacy.exists() {
+                    legacy
+                } else {
+                    current
+                }
+            })
+        })
         .context("set --state to a directory outside the Folder")?;
     if let Command::Add { path } = &cli.command {
         let p = path.canonicalize()?;

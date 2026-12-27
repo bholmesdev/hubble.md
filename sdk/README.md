@@ -1,17 +1,17 @@
-# @simple-sync/client
+# @hubble-sync/client
 
-A TypeScript client for Simple Sync's local Unix socket. It runs in Node 22+ or the Electron main process. It has no runtime dependencies and does not bundle the Rust executable.
+A TypeScript client for Hubble Sync's local Unix socket. It runs in Node 22+ or the Electron main process. It has no runtime dependencies and does not bundle the Rust executable.
 
 ## Install from a checkout
 
-From the Simple Sync repository, run `cargo build --release --locked`, then `cd sdk && npm ci && npm pack`. In the consuming app, run `npm install /absolute/path/to/simple-sync-client-0.0.1-alpha.4.tgz` (or use the app's package manager). This package is unpublished.
+From the Hubble Sync repository, run `cargo build --release --locked`, then `cd sdk && npm ci && npm pack`. In the consuming app, run `npm install /absolute/path/to/hubble-sync-client-0.0.1-alpha.5.tgz` (or use the app's package manager). This package is unpublished.
 
-Start `simple-sync daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
+Start `hubble-sync daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
 
 ```ts
-import { SimpleSync, FolderView } from "@simple-sync/client";
+import { HubbleSync, FolderView } from "@hubble-sync/client";
 
-const client = await SimpleSync.connect();
+const client = await HubbleSync.connect();
 const folder = await client.openFolder("/Users/me/Notes");
 const stop = new AbortController();
 let view: FolderView | undefined;
@@ -45,10 +45,10 @@ try {
 - A new subscription yields a snapshot by default. Replace the entire local view on every snapshot. For an existing view, `subscribe({ after: savedSequence })` skips the initial snapshot. An expired cursor triggers automatic snapshot replacement.
 - Process each batch atomically. Save `batch.sequence` after applying it. The Folder's advertised head may be ahead of the current batch. The iterator advances when you ask for the next item. Status messages can repeat after a reconnect.
 - Subscriptions retry transport errors with backoff unless `reconnect: false`. They resume when the daemon is available again. Startup fallback applies only to `connect`. Requests such as `scan()` and `resume()` are never automatically replayed. Use `folder.events(after)` to inspect retained history directly.
-- Use the same `stateDir` as the daemon. Defaults to `SIMPLE_SYNC_STATE` or `~/.simple-sync`. Keep it private (0700) with a short path to fit Unix socket limits.
+- Use the same `stateDir` as the daemon. Defaults to `HUBBLE_SYNC_STATE` or `~/.hubble-sync`. Keep it private (0700) with a short path to fit Unix socket limits.
 
 ## Hubble integration
 
 See [the main-process adapter](examples/hubble.ts) in the source checkout. Only pass user-granted roots. Keep the connection and binary path in the trusted main process. Forward filtered changes to the appropriate window and invalidate both sides of a move. One directory rename implies new paths for its descendants. Apply Hubble's Markdown and ignore rules, refresh the tree on snapshot resets, and handle unsaved editor buffers before reloading files.
 
-A Simple Sync Folder covers the full local tree. Editor filters affect what Hubble consumes. They do not limit what the daemon indexes. Unix account access is the current trust boundary. There are no application-specific capabilities yet.
+A Hubble Sync Folder covers the full local tree. Editor filters affect what Hubble consumes. They do not limit what the daemon indexes. Unix account access is the current trust boundary. There are no application-specific capabilities yet.

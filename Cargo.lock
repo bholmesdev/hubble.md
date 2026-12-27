@@ -566,8 +566,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
-name = "simple-sync"
-version = "0.0.1-alpha.4"
+name = "hubble-sync"
+version = "0.0.1-alpha.5"
 dependencies = [
  "anyhow",
  "blake3",

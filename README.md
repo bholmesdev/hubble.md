@@ -1,8 +1,12 @@
-# Simple Sync
+# Hubble Sync
 
 Observe local folders from a terminal or an application. The Rust CLI keeps a SQLite index outside the working tree and emits replayable JSON batches for changes it observes. The shared daemon runs one observer per active Folder for multiple CLI and [TypeScript SDK](sdk/README.md) clients. This release covers **local observation only**. Vaults, encryption and network transfer are outside this milestone.
 
 For Node or Electron apps, [build the batteries-included npm package](npm/README.md) to start a daemon on demand. The [standalone SDK](sdk/README.md) is also available for apps that manage the executable themselves.
+
+## Upgrading from Simple Sync
+
+Use `hubble-sync`, `HUBBLE_SYNC_STATE` and `HubbleSync` from `hubble-sync` or `@hubble-sync/client`. The CLI and SDK prefer an explicit state directory, then the new environment variable, then the legacy `SIMPLE_SYNC_STATE`. Fresh installs use `~/.hubble-sync`. If only `~/.simple-sync` exists they continue using it in place. The protocol v1 socket name stays `ss.sock` so compatible running daemons remain discoverable.
 
 ## Versioning
 
@@ -10,28 +14,28 @@ The Rust CLI and TypeScript SDK share the same `0.0.1-alpha.X` version. Incremen
 
 ## Try it
 
-Build on macOS or Linux with a recent stable Rust toolchain and a C compiler for bundled SQLite. Tested on macOS with Rust 1.93. SQLite state defaults to `~/.simple-sync`. Set `SIMPLE_SYNC_STATE` or pass `--state` to choose a private directory outside all watched Folders.
+Build on macOS or Linux with a recent stable Rust toolchain and a C compiler for bundled SQLite. Tested on macOS with Rust 1.93. SQLite state defaults to `~/.hubble-sync`. Set `HUBBLE_SYNC_STATE` or pass `--state` to choose a private directory outside all watched Folders.
 
 ```sh
 cargo build --release --locked
 export PATH="$PWD/target/release:$PATH"
 demo=$(mktemp -d)
-export SIMPLE_SYNC_STATE="$demo/state"
+export HUBBLE_SYNC_STATE="$demo/state"
 mkdir "$demo/notes"
 printf 'hello\n' > "$demo/notes/draft.md"
-simple-sync add "$demo/notes"
-simple-sync snapshot "$demo/notes"
+hubble-sync add "$demo/notes"
+hubble-sync snapshot "$demo/notes"
 mv "$demo/notes/draft.md" "$demo/notes/published.md"
-simple-sync scan "$demo/notes"
-simple-sync events "$demo/notes" --after 1
-simple-sync watch "$demo/notes"
+hubble-sync scan "$demo/notes"
+hubble-sync events "$demo/notes" --after 1
+hubble-sync watch "$demo/notes"
 ```
 
 The rename preserves the node ID. The last command prints status and follows new changes until Ctrl-C. Edit the file in another terminal to see a batch. No network account or editor plugin is required.
 
 ## Share observers between apps
 
-Run `simple-sync daemon` in a dedicated terminal. Use the same state directory across terminals. Run `simple-sync daemon-status` to check its PID, protocol version and observer count. The daemon restarts persistent observers at startup. Temporary SDK subscriptions share an observer until the last disconnect. Dormant folders keep their SQLite index and replay history. The next subscription rescans the folder. CLI `add` and older registrations are persistent. Use Ctrl-C in its terminal to stop it. An app may also launch the binary in the background as described in the [SDK guide](sdk/README.md). For a detached daemon use SIGTERM with the PID from daemon-status. A new instance replaces a leftover socket after acquiring the process lock.
+Run `hubble-sync daemon` in a dedicated terminal. Use the same state directory across terminals. Run `hubble-sync daemon-status` to check its PID, protocol version and observer count. The daemon restarts persistent observers at startup. Temporary SDK subscriptions share an observer until the last disconnect. Dormant folders keep their SQLite index and replay history. The next subscription rescans the folder. CLI `add` and older registrations are persistent. Use Ctrl-C in its terminal to stop it. An app may also launch the binary in the background as described in the [SDK guide](sdk/README.md). For a detached daemon use SIGTERM with the PID from daemon-status. A new instance replaces a leftover socket after acquiring the process lock.
 
 The state directory must be owned by the current user and private (0700). The socket is local to this Unix account. Any process with access to it can use the entire API, including forgetting a registration. Do not expose it to untrusted web content.
 

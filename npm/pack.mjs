@@ -34,11 +34,11 @@ run("cargo", ["build", "--locked", "--release", "--target", triple]);
 const binary = resolve(
   process.env.CARGO_TARGET_DIR || "target",
   triple,
-  "release/simple-sync",
+  "release/hubble-sync",
 );
 if (
   execFileSync(binary, ["--version"], { encoding: "utf8" }).trim() !==
-  `simple-sync ${version}`
+  `hubble-sync ${version}`
 )
   throw new Error("Rust and SDK versions must match");
 
@@ -48,9 +48,9 @@ const native = {
   ...(process.platform === "linux" && { libc: ["glibc"] }),
 };
 const main = {
-  name: "simple-sync",
+  name: "hubble-sync",
   description:
-    "Simple Sync folder subscriptions with an on-demand native daemon",
+    "Hubble Sync folder subscriptions with an on-demand native daemon",
   type: "module",
   engines,
   types: "./dist/bundled.d.ts",
@@ -59,7 +59,7 @@ const main = {
   },
 };
 const optionalDependencies = Object.fromEntries(
-  Object.keys(platforms).map((key) => [`@simple-sync/${key}`, version]),
+  Object.keys(platforms).map((key) => [`@hubble-sync/${key}`, version]),
 );
 
 function pack(channel, pkg, executable = binary) {
@@ -73,7 +73,7 @@ function pack(channel, pkg, executable = binary) {
     );
     if (pkg.os || pkg.bundledTargets) {
       mkdirSync(join(stage, "bin"));
-      const dest = join(stage, "bin/simple-sync");
+      const dest = join(stage, "bin/hubble-sync");
       copyFileSync(executable, dest);
       chmodSync(dest, 0o755);
     }
@@ -99,7 +99,7 @@ function pack(channel, pkg, executable = binary) {
   }
 }
 
-pack("registry", { name: `@simple-sync/${target}`, ...native });
+pack("registry", { name: `@hubble-sync/${target}`, ...native });
 pack("registry", { ...main, optionalDependencies });
 pack(`local/${target}`, { ...main, ...native, private: true });
 
@@ -112,10 +112,10 @@ if (process.argv.includes("--universal-mac")) {
     return resolve(
       process.env.CARGO_TARGET_DIR || "target",
       arch,
-      "release/simple-sync",
+      "release/hubble-sync",
     );
   });
-  const universal = resolve("target/npm/simple-sync");
+  const universal = resolve("target/npm/hubble-sync");
   run("lipo", ["-create", ...slices, "-output", universal]);
   run("codesign", ["--force", "--sign", "-", universal]);
   // Keep the JS import usable for cross-platform typechecks and external daemons.

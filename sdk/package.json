@@ -1,7 +1,7 @@
 {
-  "name": "@simple-sync/client",
-  "version": "0.0.1-alpha.4",
-  "description": "Typed local Simple Sync subscriptions for Node and Electron main processes",
+  "name": "@hubble-sync/client",
+  "version": "0.0.1-alpha.5",
+  "description": "Typed local Hubble Sync subscriptions for Node and Electron main processes",
   "type": "module",
   "exports": {
     ".": {

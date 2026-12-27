@@ -1,7 +1,7 @@
 import { accessSync, constants } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { SimpleSync as Client, type ConnectOptions } from "./index.js";
+import { HubbleSync as Client, type ConnectOptions } from "./index.js";
 
 export * from "./index.js";
 
@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 /** Resolve the installed executable without launching a daemon. */
 export function binaryPath(): string {
   const pkg = require("../package.json");
-  const name = `@simple-sync/${process.platform}-${process.arch}`;
+  const name = `@hubble-sync/${process.platform}-${process.arch}`;
   let root = dirname(require.resolve("../package.json"));
   if (
     pkg.bundledTargets &&
@@ -20,25 +20,25 @@ export function binaryPath(): string {
   if (!pkg.os && !pkg.bundledTargets) {
     if (!pkg.optionalDependencies?.[name])
       throw new Error(
-        `No bundled Simple Sync executable for ${process.platform}-${process.arch}`,
+        `No bundled Hubble Sync executable for ${process.platform}-${process.arch}`,
       );
     let manifest: string;
     try {
       manifest = require.resolve(`${name}/package.json`);
     } catch (cause) {
       throw new Error(
-        `Missing ${name}@${pkg.version}. Install with optional dependencies or pass a binary path to SimpleSync.connect().`,
+        `Missing ${name}@${pkg.version}. Install with optional dependencies or pass a binary path to HubbleSync.connect().`,
         { cause },
       );
     }
     if (require(manifest).version !== pkg.version)
       throw new Error(
-        `Expected ${name}@${pkg.version}. Reinstall simple-sync.`,
+        `Expected ${name}@${pkg.version}. Reinstall hubble-sync.`,
       );
     root = dirname(manifest);
   }
   // Electron can read the manifest in ASAR, but spawn needs a real path.
-  const executable = join(root, "bin", "simple-sync");
+  const executable = join(root, "bin", "hubble-sync");
   const path = process.versions.electron
     ? executable.replace("/app.asar/", "/app.asar.unpacked/")
     : executable;
@@ -53,8 +53,8 @@ export function binaryPath(): string {
   return path;
 }
 
-export type SimpleSync = Client;
-export const SimpleSync = {
+export type HubbleSync = Client;
+export const HubbleSync = {
   connect(options: ConnectOptions = {}): Promise<Client> {
     return Client.connect({ ...options, binary: options.binary ?? binaryPath });
   },

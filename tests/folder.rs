@@ -1,6 +1,6 @@
 use anyhow::Result;
+use hubble_sync::{identity::Index, scan, store::Store};
 use serde_json::Value;
-use simple_sync::{identity::Index, scan, store::Store};
 use std::{collections::BTreeMap, fs, os::unix::fs::symlink, time::Duration};
 
 #[test]

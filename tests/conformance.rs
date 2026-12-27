@@ -1,5 +1,5 @@
+use hubble_sync::identity::{Entry, Index, Node, resolve};
 use serde::Deserialize;
-use simple_sync::identity::{Entry, Index, Node, resolve};
 use std::collections::BTreeSet;
 
 #[derive(Deserialize)]

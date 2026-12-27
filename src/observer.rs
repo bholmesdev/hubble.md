@@ -1,11 +1,11 @@
 //! Each Folder owns one worker. Native events and explicit scans share its
 //! queue. Subscribers receive only a wake-up; SQLite holds the actual data.
 use anyhow::{Context, Result, anyhow};
-use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
-use simple_sync::{
+use hubble_sync::{
     scan,
     store::{Folder, Store},
 };
+use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
     path::Path,
     sync::{

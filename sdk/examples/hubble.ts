@@ -2,12 +2,12 @@
 import {
   FolderView,
   type FolderInfo,
-  type SimpleSync,
+  type HubbleSync,
   type Snapshot,
-} from "@simple-sync/client";
+} from "@hubble-sync/client";
 
 export async function observeWorkspace(
-  client: SimpleSync,
+  client: HubbleSync,
   root: string,
   signal: AbortSignal,
   hooks: {

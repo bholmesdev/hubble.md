@@ -2,9 +2,9 @@
 //! its stream open. Every successful frame contains an existing CLI value.
 use crate::{Command, observer::Worker};
 use anyhow::{Context, Result, bail, ensure};
+use hubble_sync::store::{Folder, SCHEMA_VERSION, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use simple_sync::store::{Folder, SCHEMA_VERSION, Store};
 use std::{
     collections::HashMap,
     fs::{self, File, Permissions},
@@ -265,7 +265,7 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
     }
     let listener = UnixListener::bind(&socket)?;
     fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
-    eprintln!("Simple Sync listening on {}", socket.display());
+    eprintln!("Hubble Sync listening on {}", socket.display());
     for conn in listener.incoming() {
         let mut stream = match conn {
             Ok(s) => s,
