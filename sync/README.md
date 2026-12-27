@@ -51,7 +51,7 @@ An SDK-launched daemon exits after 60 idle seconds. An SDK owner can release the
 
 Run `hubble daemon` in a dedicated terminal. Use the same state directory across terminals. Run `hubble daemon-status` to check its PID, protocol version and observer count. The daemon restarts persistent observers at startup. Temporary SDK subscriptions share an observer until the last disconnect. Dormant folders keep their SQLite index and replay history. The next subscription rescans the folder. CLI `add` and older registrations are persistent. Use Ctrl-C in its terminal to stop it. An app may also launch the binary in the background as described in the [SDK guide](sdk/README.md). For a detached daemon use SIGTERM with the PID from daemon-status. A new instance replaces a leftover socket after acquiring the process lock.
 
-On Unix the state directory must be owned by the current user and private (0700). The socket is local to this Unix account. On Windows the daemon restricts the state directory and named pipe to the current user and rejects remote pipe clients. Any process with access to the local endpoint can use the entire API, including forgetting a registration. Do not expose it to untrusted web content.
+On Unix the state directory must be owned by the current user and private (0700). The socket is local to this Unix account. On Windows the daemon restricts the state directory and named pipe to the current user and rejects remote pipe clients. The directory owner may be Administrators when the DACL grants only the current user. Any process with access to the local endpoint can use the entire API, including forgetting a registration. Do not expose it to untrusted web content.
 
 ## Commands
 

@@ -420,19 +420,20 @@ mod win {
     };
     use windows_sys::Win32::{
         Foundation::{
-            CloseHandle, LocalFree, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
-            GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+            CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
+            HANDLE, INVALID_HANDLE_VALUE, LocalFree,
         },
         Security::{
+            ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
             Authorization::{
                 ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
-                ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW,
-                SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, SET_ACCESS,
-                SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_W,
+                ConvertStringSecurityDescriptorToSecurityDescriptorW, EXPLICIT_ACCESS_W,
+                GetNamedSecurityInfoW, SE_FILE_OBJECT, SET_ACCESS, SetEntriesInAclW,
+                SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_W,
             },
-            GetTokenInformation, TokenUser, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
-            PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-            TOKEN_QUERY, TOKEN_USER,
+            DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation, GetTokenInformation,
+            OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+            SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
         },
         Storage::FileSystem::{
             CreateFileW, FILE_ALL_ACCESS, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING,
@@ -440,9 +441,10 @@ mod win {
         },
         System::{
             Pipes::{
-                ConnectNamedPipe, CreateNamedPipeW, WaitNamedPipeW, PIPE_READMODE_BYTE,
-                PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+                ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
             },
+            SystemServices::ACCESS_ALLOWED_ACE_TYPE,
             Threading::{GetCurrentProcess, OpenProcessToken},
         },
     };
@@ -571,10 +573,75 @@ mod win {
         Ok(())
     }
 
+    fn dacl_text(sd: PSECURITY_DESCRIPTOR) -> String {
+        let mut sddl = ptr::null_mut();
+        let converted = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                1,
+                DACL_SECURITY_INFORMATION,
+                &mut sddl,
+                ptr::null_mut(),
+            )
+        };
+        if converted == 0 {
+            return String::new();
+        }
+        let mut len = 0;
+        unsafe {
+            while *sddl.add(len) != 0 {
+                len += 1;
+            }
+        }
+        let text = OsString::from_wide(unsafe { std::slice::from_raw_parts(sddl, len) })
+            .into_string()
+            .unwrap_or_default();
+        unsafe { LocalFree(sddl as _) };
+        text
+    }
+
+    fn grants_only(dacl: *mut ACL, user: PSID) -> bool {
+        if dacl.is_null() {
+            return false;
+        }
+        let mut info = ACL_SIZE_INFORMATION::default();
+        let read = unsafe {
+            GetAclInformation(
+                dacl,
+                (&mut info as *mut ACL_SIZE_INFORMATION).cast(),
+                size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+        };
+        if read == 0 || info.AceCount == 0 {
+            return false;
+        }
+        for index in 0..info.AceCount {
+            let mut ace = ptr::null_mut();
+            if unsafe { GetAce(dacl, index, &mut ace) } == 0 {
+                return false;
+            }
+            let allowed = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
+            if u32::from(allowed.Header.AceType) != ACCESS_ALLOWED_ACE_TYPE {
+                return false;
+            }
+            // The SID sits at SidStart; SDDL may later print that same SID as LA.
+            let trustee = ptr::addr_of!(allowed.SidStart)
+                .cast_mut()
+                .cast::<core::ffi::c_void>();
+            if unsafe { EqualSid(trustee, user) } == 0 {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn private(state: &Path) -> Result<()> {
-        let sid = user_sid()?;
+        let (buffer, sid) = user()?;
+        let user = unsafe { (*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid };
         let name = wide_path(state);
         let mut owner = ptr::null_mut();
+        let mut dacl = ptr::null_mut();
         let mut sd = ptr::null_mut();
         let status = unsafe {
             GetNamedSecurityInfoW(
@@ -583,7 +650,7 @@ mod win {
                 OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                 &mut owner,
                 ptr::null_mut(),
-                ptr::null_mut(),
+                &mut dacl,
                 ptr::null_mut(),
                 &mut sd,
             )
@@ -595,53 +662,15 @@ mod win {
             ));
         }
         let owner_sid = sid_string(owner).unwrap_or_default();
-        let mut sddl = ptr::null_mut();
-        let converted = unsafe {
-            ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                sd,
-                1,
-                DACL_SECURITY_INFORMATION,
-                &mut sddl,
-                ptr::null_mut(),
-            )
-        };
-        let acl = if converted != 0 {
-            let mut len = 0;
-            unsafe {
-                while *sddl.add(len) != 0 {
-                    len += 1;
-                }
-            }
-            let text = OsString::from_wide(unsafe { std::slice::from_raw_parts(sddl, len) })
-                .into_string()
-                .unwrap_or_default();
-            unsafe { LocalFree(sddl as _) };
-            text
-        } else {
-            String::new()
-        };
+        let acl = dacl_text(sd);
+        let exclusive = grants_only(dacl, user);
         unsafe { LocalFree(sd as _) };
-        // Elevated Windows runners often leave Administrators as the owner.
-        // Privacy still requires a protected DACL that grants only this user.
+        // GitHub windows-latest and other elevated accounts often leave
+        // Administrators as the owner. Privacy is the user-only DACL.
         let owned = owner_sid == sid || owner_sid == "S-1-5-32-544";
-        let exclusive = acl.contains(&sid)
-            && ![
-                ";;;WD)",
-                ";;;AU)",
-                ";;;BU)",
-                ";;;SY)",
-                ";;;BA)",
-                ";;;S-1-1-0)",
-                ";;;S-1-5-11)",
-                ";;;S-1-5-18)",
-                ";;;S-1-5-32-544)",
-                ";;;S-1-5-32-545)",
-            ]
-            .iter()
-            .any(|ace| acl.contains(ace));
         ensure!(
             owned && exclusive,
-            "daemon requires a private state directory owned by the current user (owner {owner_sid}, acl {acl})"
+            "daemon requires a private state directory usable only by the current user (owner {owner_sid}, acl {acl})"
         );
         Ok(())
     }
