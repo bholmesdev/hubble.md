@@ -41,13 +41,20 @@ function bundleSync(): Plugin {
 	return {
 		name: "hubble:sync",
 		closeBundle() {
-			if (process.platform !== "darwin" && process.platform !== "linux") return;
+			if (
+				process.platform !== "darwin" &&
+				process.platform !== "linux" &&
+				!(process.platform === "win32" && process.arch === "x64")
+			)
+				return;
 			const root = fileURLToPath(new URL(".", import.meta.url));
+			const executable =
+				process.platform === "win32" ? "hubble.exe" : "hubble";
 			execFileSync(
 				process.execPath,
 				[
 					path.resolve(root, "../../sync/scripts/native.mjs"),
-					path.resolve(root, "out/native/hubble"),
+					path.resolve(root, "out/native", executable),
 					...(process.env.NODE_ENV === "production" ? ["--release"] : []),
 				],
 				{ stdio: "inherit" },

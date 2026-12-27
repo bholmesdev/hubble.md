@@ -48,7 +48,9 @@ export class WorkspaceSession {
 		};
 		this.current = session;
 		if (
-			(process.platform === "darwin" || process.platform === "linux") &&
+			(process.platform === "darwin" ||
+				process.platform === "linux" ||
+				(process.platform === "win32" && process.arch === "x64")) &&
 			process.env.HUBBLE_SYNC_DISABLED !== "1" &&
 			!this.watch
 		) {

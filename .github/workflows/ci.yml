@@ -234,9 +234,41 @@ jobs:
           name: e2e-traces-${{ matrix.shard }}
           path: apps/desktop/test-results
 
+  windows_sync_smoke:
+    name: Windows x64 packaged Sync smoke
+    runs-on: windows-latest
+    env:
+      REQUIRE_TLDRAW_LICENSE: >-
+        ${{ github.actor != 'dependabot[bot]' &&
+            (github.event_name == 'push' ||
+             github.event.pull_request.head.repo.full_name == github.repository) }}
+    steps:
+      - *checkout
+      - *setup-pnpm
+      - *setup-node
+      - *install
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Require tldraw license key
+        if: env.REQUIRE_TLDRAW_LICENSE == 'true'
+        env:
+          VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
+        run: node scripts/require-tldraw-license.mjs
+      - name: Build desktop
+        env:
+          VITE_TLDRAW_LICENSE_KEY: ${{ env.REQUIRE_TLDRAW_LICENSE == 'true' && secrets.TLDRAW_LICENSE_KEY || '' }}
+        run: pnpm --filter @hubble.md/desktop... --if-present build && pnpm --filter @hubble.md/desktop exec electron-vite build
+      - name: Package and smoke-test the x64 daemon
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          pnpm exec electron-builder --win --dir --x64 --publish never
+          test -f release/win-unpacked/resources/native/hubble.exe
+          release/win-unpacked/resources/native/hubble.exe --version
+          node scripts/sync-packaged-smoke.mjs release/win-unpacked/resources
+
   tests_required:
     name: Tests
-    needs: [package_tests, ui_tests, desktop_tests, www_audit, desktop_types]
+    needs: [package_tests, ui_tests, desktop_tests, www_audit, desktop_types, windows_sync_smoke]
     # A skipped job can satisfy branch protection, so report failed dependencies explicitly.
     if: ${{ always() }}
     runs-on: ubuntu-latest
