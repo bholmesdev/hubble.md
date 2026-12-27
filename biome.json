@@ -16,8 +16,7 @@
 			"!**/.claude/skills",
 			"!**/.astro",
 			"!apps/desktop/fixtures/playground",
-			"!**/*.tsbuildinfo",
-			"!**/convex/_generated"
+			"!**/*.tsbuildinfo"
 		]
 	},
 	"formatter": {

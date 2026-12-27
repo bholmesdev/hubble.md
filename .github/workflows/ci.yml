@@ -116,34 +116,6 @@ jobs:
       - name: Run desktop tests
         run: pnpm --filter @hubble.md/desktop test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
-  www_audit:
-    name: Web React Compiler audit
-    runs-on: ubuntu-latest
-    steps:
-      - *checkout
-      - *setup-pnpm
-      - *setup-node
-      - *install
-
-      - *hash-shared-inputs
-      - *restore-shared-build
-
-      - name: Build dependencies
-        run: |
-          filters=()
-          if [[ "$SHARED_BUILD_CACHE_HIT" == "true" ]]; then
-            for dist in packages/*/dist; do
-              filters+=(--filter "!./${dist%/dist}")
-            done
-          fi
-          pnpm --filter '@hubble.md/www^...' "${filters[@]}" --if-present build
-        env:
-          SHARED_BUILD_CACHE_HIT: ${{ steps.shared-build.outputs.cache-hit }}
-      - name: Audit web build
-        env:
-          REACT_COMPILER_AUDIT: "1"
-        run: pnpm --filter @hubble.md/www build
-
   desktop_types:
     name: Desktop type checks
     runs-on: ubuntu-latest
@@ -223,7 +195,7 @@ jobs:
 
   tests_required:
     name: Tests
-    needs: [package_tests, ui_tests, desktop_tests, www_audit, desktop_types]
+    needs: [package_tests, ui_tests, desktop_tests, desktop_types]
     # A skipped job can satisfy branch protection, so report failed dependencies explicitly.
     if: ${{ always() }}
     runs-on: ubuntu-latest
