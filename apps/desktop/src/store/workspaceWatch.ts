@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { desktopApi } from "../desktopApi";
 import { reconcileWorkspacePath, refreshFileList } from "./actions";
 import { workspacePathStore } from "./state";
@@ -24,6 +25,12 @@ function watchWorkspace(workspacePath: string) {
 		workspaceChangeQueue = workspaceChangeQueue
 			.then(async () => {
 				if (!active || workspacePathStore.get() !== workspacePath) {
+					return;
+				}
+				if (change.kind === "warning") {
+					toast.warning("Hubble Sync interrupted", {
+						description: change.message,
+					});
 					return;
 				}
 				if (change.kind === "refresh") {

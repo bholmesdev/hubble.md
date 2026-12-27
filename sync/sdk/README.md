@@ -4,9 +4,13 @@ A TypeScript client for Hubble Sync's local Unix socket. It runs in Node 22+ or 
 
 ## Install from a checkout
 
-From the Hubble Sync repository, run `cargo build --release --locked`, then `cd sdk && npm ci && npm pack`. In the consuming app, run `npm install /absolute/path/to/hubble-sync-client-0.0.1-alpha.5.tgz` (or use the app's package manager). This package is unpublished.
+You can build and package the SDK or connect to an existing daemon without installing Rust. The integration tests compile a real daemon and require stable Rust and a C compiler on macOS or Linux.
 
-Start `hubble-sync daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
+From the monorepo root after `pnpm install`, run `pnpm --filter @hubble-sync/client build` to build the SDK or `pnpm --filter @hubble-sync/client test` to run integration tests.
+
+For a standalone npm archive, run `cd sync/sdk && npm ci && npm pack` in a fresh checkout. In the consuming app, run `npm install /absolute/path/to/hubble-sync-client-0.0.1-alpha.5.tgz` (or use the app's package manager). This package is unpublished.
+
+To build the daemon yourself, run `cargo build --release --locked` from `sync/`. Start `target/release/hubble-sync daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
 
 ```ts
 import { HubbleSync, FolderView } from "@hubble-sync/client";

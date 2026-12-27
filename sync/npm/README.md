@@ -33,7 +33,7 @@ Installation starts nothing. Each `connect()` first contacts `ss.sock` inside th
 
 ## Build and test from a Hubble Sync checkout
 
-Use matching Rust and Node host architectures on macOS or glibc Linux (arm64 or x64). Install a C compiler for SQLite. From the repository root run
+Use matching Rust and Node host architectures on macOS or glibc Linux (arm64 or x64). Install a C compiler for SQLite. From `sync/` in a standalone checkout run
 
 ```sh
 npm --prefix sdk ci
@@ -44,7 +44,7 @@ node --test npm/pack.test.mjs
 The local archive is self-contained and specific to the build host. For example, on Apple Silicon run this in the consuming app
 
 ```sh
-pnpm add --offline /path/to/hubble-sync/target/npm/local/darwin-arm64/hubble-sync-0.0.1-alpha.5.tgz
+pnpm add --offline /path/to/hubble.md/sync/target/npm/local/darwin-arm64/hubble-sync-0.0.1-alpha.5.tgz
 ```
 
 For registry distribution, each host also produces a platform package and an identical portable JS package under `target/npm/registry/`. Build on every supported host and distribute the four `@hubble-sync/<platform>-<arch>` packages before the main package. The main package pins them as optional dependencies. Keep optional dependencies enabled for automatic startup. No install script or runtime download is required. The build does not publish anything.
@@ -64,6 +64,6 @@ Install as a production dependency, keep `hubble-sync` external to the main proc
 
 The SDK reads the package manifest in `app.asar` and launches the corresponding file in `app.asar.unpacked`. Verify the signed app contains an executable for its target architecture. For a startup smoke test use a fresh private `stateDir` so a daemon already running on the build machine cannot mask packaging failures.
 
-For Hubble, install both macOS Rust targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then run `node npm/pack.mjs --universal-mac`. The private archive in `target/npm/local/darwin-universal` includes both daemon architectures. The JS client can still connect to an existing daemon on other systems.
+For a standalone universal macOS archive, install both macOS Rust targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then run `node npm/pack.mjs --universal-mac`. The private archive in `target/npm/local/darwin-universal` includes both daemon architectures. The JS client can still connect to an existing daemon on other systems.
 
 The SDK checks protocol 1, index schema 2 and daemon release 0.0.1-alpha.4 or newer within the 0.0.1 alpha series on every successful response. Stop older daemons before starting a new client. The daemon recognizes the original unversioned index and refuses newer schemas.

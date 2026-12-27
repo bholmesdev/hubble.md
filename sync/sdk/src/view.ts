@@ -45,21 +45,21 @@ export class FolderView {
   apply(batch: Batch): PathChange[] {
     if (batch.sequence !== this.cursor + 1)
       throw new Error("Refresh the Folder snapshot");
-    const ids = batch.changes.map((c) =>
-      c.type === "deleted" ? c.id : c.node.id,
-    );
     // Capture all old paths before changing any parent. Likewise resolve all
     // new paths only after the entire batch, including swaps, has landed.
-    const previous = ids.map((id) => this.path(id));
+    const changes = batch.changes.map((change) => {
+      const id = change.type === "deleted" ? change.id : change.node.id;
+      return { change, id, previousPath: this.path(id) };
+    });
     for (const change of batch.changes) {
       if (change.type === "deleted") this.nodes.delete(change.id);
       else this.nodes.set(change.node.id, change.node);
     }
     this.cursor = batch.sequence;
-    return batch.changes.map((change, i) => ({
+    return changes.map(({ change, previousPath, id }) => ({
       change,
-      previousPath: previous[i],
-      path: this.path(ids[i]!),
+      previousPath,
+      path: this.path(id),
     }));
   }
 }

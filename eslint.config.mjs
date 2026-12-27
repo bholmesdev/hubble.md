@@ -12,7 +12,7 @@ export default [
 		),
 		{ gitignoreResolution: true },
 	),
-	{ ignores: ["**/_generated/", "**/vendor/"] },
+	{ ignores: ["**/_generated/", "**/vendor/", "sync/target/"] },
 	{
 		files: [
 			"apps/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",

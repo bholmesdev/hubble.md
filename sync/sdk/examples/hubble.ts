@@ -1,7 +1,7 @@
 // Electron main process. Pass a path already granted by the host application.
 import {
-  FolderView,
   type FolderInfo,
+  FolderView,
   type HubbleSync,
   type Snapshot,
 } from "@hubble-sync/client";

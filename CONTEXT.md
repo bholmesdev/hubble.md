@@ -26,6 +26,10 @@ The on-disk realization of a [[Workspace]]: a folder containing the workspace co
 
 A folder open in the desktop app with **no** workspace configuration (no `.hubble/`). It is not a [[Workspace]]: the desktop app reads and edits it as a general markdown viewer, nothing syncs, and Workspace-scoped features (e.g. [[Embed]]s) do not resolve. Adding a configuration promotes it to a [[Workspace Folder]].
 
+### Hubble Sync
+
+The local service Hubble uses on macOS to observe changes in an open folder. Folder observation works offline and does not copy files between devices.
+
 ### Folder
 
 A filesystem directory inside a [[Workspace Folder]] or [[Plain Folder]]. A Folder can contain zero or more [[Markdown File]]s and zero or more Folders.

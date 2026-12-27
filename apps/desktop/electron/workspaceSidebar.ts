@@ -24,7 +24,7 @@ type SidebarWalk = {
 	ancestors: Set<string>;
 };
 
-const ignoreConfigFiles = [".gitignore", ".ignore"];
+export const ignoreConfigFiles = [".gitignore", ".ignore"];
 const ignoredWorkspaceDirs = new Set([".git", "dist", "node_modules"]);
 
 /** Lists every sidebar-visible file and folder under the workspace root. */
@@ -297,7 +297,7 @@ function isIgnoredByRules(candidatePath: string, rules: IgnoreRule[]) {
 }
 
 /** Covers always-ignored workspace dirs in case Git ignores do not catch them. */
-function isIgnoredWorkspacePath(candidatePath: string): boolean {
+export function isIgnoredWorkspacePath(candidatePath: string): boolean {
 	return candidatePath
 		.split(/[\\/]+/)
 		.some((segment) => ignoredWorkspaceDirs.has(segment));

@@ -4,6 +4,8 @@ Observe local folders from a terminal or an application. The Rust CLI keeps a SQ
 
 For Node or Electron apps, [build the batteries-included npm package](npm/README.md) to start a daemon on demand. The [standalone SDK](sdk/README.md) is also available for apps that manage the executable themselves.
 
+Run the commands below from `sync/`. The CLI needs only Rust and a C compiler. Building the TypeScript SDK and connecting to a running daemon require no Rust toolchain. The SDK integration tests compile the daemon and require Rust and a C compiler. For standalone SDK development, use Node 22+ and npm in `sdk/`. In a pnpm checkout, use `pnpm --filter @hubble-sync/client test` instead of replacing the workspace dependencies with `npm ci`.
+
 ## Upgrading from Simple Sync
 
 Use `hubble-sync`, `HUBBLE_SYNC_STATE` and `HubbleSync` from `hubble-sync` or `@hubble-sync/client`. The CLI and SDK prefer an explicit state directory, then the new environment variable, then the legacy `SIMPLE_SYNC_STATE`. Fresh installs use `~/.hubble-sync`. If only `~/.simple-sync` exists they continue using it in place. The protocol v1 socket name stays `ss.sock` so compatible running daemons remain discoverable.
@@ -11,6 +13,14 @@ Use `hubble-sync`, `HUBBLE_SYNC_STATE` and `HubbleSync` from `hubble-sync` or `@
 ## Versioning
 
 The Rust CLI and TypeScript SDK share the same `0.0.1-alpha.X` version. Increment X for each alpha release, starting at 1. The IPC protocol has its own version.
+
+### Releasing Hubble Sync
+
+1. Update `Cargo.toml` and run `cargo check` to refresh `Cargo.lock`. Run `(cd sdk && npm version --no-git-tag-version 0.0.1-alpha.X)` with the same new version. Commit both manifests and lockfiles.
+2. Run the [verification steps](#verification). Tag the reviewed commit `sync-v0.0.1-alpha.X` and push that tag when ready to release.
+3. The [Sync workflow](../.github/workflows/sync.yml) verifies the tag against the SDK and the built CLI. It creates a GitHub prerelease with CLI archives and self-contained npm packages for universal macOS and glibc Linux (x64 and arm64), plus the standalone TypeScript client. npm registry publication remains manual.
+
+Desktop uses its own version, changelog and `desktop-v*` tags. It builds the daemon and SDK from the checked-out sources. A Sync release does not update installed copies of Desktop or replace the repository's latest desktop release.
 
 ## Try it
 

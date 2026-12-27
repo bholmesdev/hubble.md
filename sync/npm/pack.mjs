@@ -11,6 +11,8 @@ import {
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { buildMac } from "./mac.mjs";
+
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 const platforms = {
   "darwin-arm64": "aarch64-apple-darwin",
@@ -104,20 +106,9 @@ pack("registry", { ...main, optionalDependencies });
 pack(`local/${target}`, { ...main, ...native, private: true });
 
 if (process.argv.includes("--universal-mac")) {
-  if (process.platform !== "darwin") throw new Error("Build on macOS");
   const targets = ["darwin-arm64", "darwin-x64"];
-  const slices = targets.map((key) => {
-    const arch = platforms[key];
-    run("cargo", ["build", "--locked", "--release", "--target", arch]);
-    return resolve(
-      process.env.CARGO_TARGET_DIR || "target",
-      arch,
-      "release/hubble-sync",
-    );
-  });
   const universal = resolve("target/npm/hubble-sync");
-  run("lipo", ["-create", ...slices, "-output", universal]);
-  run("codesign", ["--force", "--sign", "-", universal]);
+  buildMac(universal, true);
   // Keep the JS import usable for cross-platform typechecks and external daemons.
   pack(
     "local/darwin-universal",

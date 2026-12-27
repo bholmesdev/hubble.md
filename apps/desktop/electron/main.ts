@@ -16,7 +16,6 @@ import hubbleRuntime from "@hubble.md/runtime/global.js?raw";
 import htmlAppTheme from "@hubble.md/runtime/html-app-theme.css?raw";
 import tailwindRuntime from "@tailwindcss/browser?raw";
 import alpineRuntime from "alpinejs/dist/cdn.min.js?raw";
-import chokidar, { type FSWatcher } from "chokidar";
 import {
 	app,
 	BrowserWindow,
@@ -47,7 +46,6 @@ import {
 	fileKindForPath,
 	HUBBLE_DIR,
 	hasMarkdownExtension,
-	isEditableFile,
 	markdownAssetFolderPath,
 	withMarkdownExtension,
 } from "../src/lib/filePath";
@@ -225,7 +223,6 @@ let updateState: DesktopUpdateState = {
 		: "Updates are available on packaged macOS builds only.",
 	lastCheckedAt: null,
 };
-const watchers = new Map<string, FSWatcher>();
 const workspaceSession = new WorkspaceSession((change) =>
 	sendToRenderer("desktop:workspace-changed", change),
 );
@@ -1468,7 +1465,10 @@ async function createWindow() {
 		saveWindowState(window);
 	});
 	window.on("closed", () => {
-		if (mainWindow === window) mainWindow = null;
+		if (mainWindow === window) {
+			workspaceSession.close();
+			mainWindow = null;
+		}
 	});
 
 	if (isDev && process.env.ELECTRON_RENDERER_URL) {
@@ -1922,48 +1922,15 @@ function registerIpc() {
 
 	ipcMain.handle(
 		"desktop:watch-path",
-		async (_event, { watchId, path: watchPath }) => {
-			const id = String(watchId);
-			const resolved = assertGranted(watchPath);
-			const emit = (changedPath: string) => {
-				sendToRenderer(`desktop:watch-path:${watchId}`, [
-					toRendererPath(path.resolve(changedPath)),
-				]);
-			};
-
-			const createWatcher = async () => {
-				const watcher = chokidar.watch(resolved, {
-					ignoreInitial: true,
-					// Only the active file uses this watcher. The sidebar refreshes from
-					// snapshots so large workspaces do not create one watcher per folder.
-					depth: 0,
-				});
-				const emitFile = (changedPath: string) => {
-					if (isEditableFile(changedPath)) {
-						emit(changedPath);
-					}
-				};
-				watcher.on("add", emitFile);
-				watcher.on("change", emitFile);
-				watcher.on("unlink", emitFile);
-				watcher.on("addDir", emit);
-				watcher.on("unlinkDir", emit);
-				watcher.on("error", (error) => {
-					console.error("File watcher failed:", error);
-				});
-				return watcher;
-			};
-
-			watchers.set(id, await createWatcher());
+		(_event, { watchId, path: watchPath }) => {
+			const file = assertGranted(watchPath);
+			workspaceSession.files.add(String(watchId), file, () =>
+				sendToRenderer(`desktop:watch-path:${watchId}`, [toRendererPath(file)]),
+			);
 		},
 	);
-
-	ipcMain.handle("desktop:unwatch-path", async (_event, { watchId }) => {
-		const watcher = watchers.get(String(watchId));
-		if (watcher) {
-			watchers.delete(String(watchId));
-			await watcher.close();
-		}
+	ipcMain.handle("desktop:unwatch-path", (_event, { watchId }) => {
+		workspaceSession.files.remove(String(watchId));
 	});
 
 	ipcMain.handle("desktop:open-external-url", async (_event, { url }) => {

@@ -6,8 +6,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-export { FolderView } from "./view.js";
 export type { PathChange } from "./view.js";
+export { FolderView } from "./view.js";
 
 export interface FolderInfo {
   persistent: boolean;
@@ -113,12 +113,13 @@ async function* frames<T>(
     ),
   );
   try {
-    socket.write(JSON.stringify({ version: 1, command }) + "\n");
+    socket.write(`${JSON.stringify({ version: 1, command })}\n`);
     let pending = "";
     for await (const chunk of socket) {
       pending += chunk;
-      let end: number;
-      while ((end = pending.indexOf("\n")) >= 0) {
+      while (true) {
+        const end = pending.indexOf("\n");
+        if (end < 0) break;
         const line = pending.slice(0, end);
         pending = pending.slice(end + 1);
         if (!line) continue;

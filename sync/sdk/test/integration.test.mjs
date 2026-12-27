@@ -1,12 +1,12 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdir, mkdtemp, writeFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { HubbleSync, FolderView, ProtocolError } from "../dist/index.js";
+import { fileURLToPath } from "node:url";
+import { FolderView, HubbleSync, ProtocolError } from "../dist/index.js";
 
 const binary = fileURLToPath(
   new URL("../../target/debug/hubble-sync", import.meta.url),
@@ -185,7 +185,7 @@ test(
     const { createConnection } = await import("node:net");
     const socket = createConnection(join(stateDir, "ss.sock"));
     socket.write(
-      JSON.stringify({ version: 2, command: { op: "list" } }) + "\n",
+      `${JSON.stringify({ version: 2, command: { op: "list" } })}\n`,
     );
     let text = "";
     for await (const data of socket) text += data;
@@ -212,7 +212,7 @@ test("rejects old releases, unversioned daemons and incompatible schemas before 
   const server = createServer((socket) =>
     socket.once("data", () => {
       const info = { version: 1, ...responses.shift() };
-      socket.end(JSON.stringify({ ...info, result: info }) + "\n");
+      socket.end(`${JSON.stringify({ ...info, result: info })}\n`);
     }),
   );
   await new Promise((resolve) => server.listen(join(dir, "ss.sock"), resolve));

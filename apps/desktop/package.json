@@ -69,6 +69,7 @@
 		"zod": "^4.4.3"
 	},
 	"devDependencies": {
+		"@hubble-sync/client": "workspace:*",
 		"@iconify-json/mingcute": "^1.2.10",
 		"@playwright/test": "^1.63.0",
 		"@svgr/core": "^8.1.0",
@@ -102,7 +103,8 @@
 		"icon": "assets/icon.icns",
 		"files": [
 			"out/**",
-			"!out/skills/**"
+			"!out/skills/**",
+			"!out/native/hubble-sync"
 		],
 		"extraResources": [
 			{
@@ -134,7 +136,8 @@
 					"from": "out/native",
 					"to": "native",
 					"filter": [
-						"Hubble Dictation.app/**"
+						"Hubble Dictation.app/**",
+						"hubble-sync"
 					]
 				}
 			],

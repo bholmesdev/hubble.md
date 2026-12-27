@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - sync/sdk
 
 supportedArchitectures:
   cpu:

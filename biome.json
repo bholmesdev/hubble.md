@@ -10,6 +10,7 @@
 		"includes": [
 			"**",
 			"!**/dist",
+			"!sync/target",
 			"!**/out",
 			"!**/build",
 			"!**/coverage",
@@ -39,6 +40,10 @@
 		}
 	},
 	"overrides": [
+		{
+			"includes": ["sync/**"],
+			"formatter": { "indentStyle": "space", "indentWidth": 2 }
+		},
 		{
 			"includes": ["**/*.astro"],
 			"linter": {

@@ -30,6 +30,7 @@ export type DirectoryListing = {
 };
 
 export type WorkspaceWatchEvent =
+	| { kind: "warning"; message: string }
 	| { kind: "paths"; paths: string[] }
 	| { kind: "refresh" };
 

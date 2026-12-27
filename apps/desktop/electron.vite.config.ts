@@ -35,6 +35,25 @@ function bundleUserSkills(): Plugin {
 	};
 }
 
+function bundleSync(): Plugin {
+	return {
+		name: "hubble:sync",
+		closeBundle() {
+			if (process.platform !== "darwin") return;
+			const root = fileURLToPath(new URL(".", import.meta.url));
+			execFileSync(
+				process.execPath,
+				[
+					path.resolve(root, "../../sync/npm/mac.mjs"),
+					path.resolve(root, "out/native/hubble-sync"),
+					...(process.env.NODE_ENV === "production" ? ["--universal"] : []),
+				],
+				{ stdio: "inherit" },
+			);
+		},
+	};
+}
+
 function bundleDictation(): Plugin {
 	return {
 		name: "hubble:dictation",
@@ -101,6 +120,7 @@ export default defineConfig({
 				exclude: ["@hubble.md/runtime", "@tailwindcss/browser", "alpinejs"],
 			}),
 			bundleUserSkills(),
+			bundleSync(),
 			bundleDictation(),
 		],
 		build: {
