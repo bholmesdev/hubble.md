@@ -28,7 +28,7 @@ Use for changes that span multiple modules, affect shared packages, change sync/
 Read the product spec, then inspect the actual code. Do not guess about architecture when the code can be read:
 
 - `CONTEXT.md` for domain terms and relevant `docs/adr/*` for constraints.
-- The affected source under `apps/desktop`, `apps/www`, `packages/editor`, `packages/ui`, `packages/sync`, `packages/sync-backend`, `packages/convex-client`, `packages/cli`.
+- The affected source under `apps/desktop`, `apps/web`, and `packages/`.
 - Existing helpers and primitives that already do part of the job. Naming an existing unused helper beats proposing a new one.
 
 ## Structure
@@ -36,7 +36,6 @@ Read the product spec, then inspect the actual code. Do not guess about architec
 1. **Approach** — the core of the spec. Bullets stating what changes where, each grounded in real code: `New shared helper classifyHref(href) used in three places: ...`, `No parser/serializer changes; links round-trip as-is`, `Reuse normalizePath from apps/desktop/src/lib/filePath.ts (exists but unused here)`. Group by concern (renderer, main process, shared package) when the change spans layers. Explicitly call out what does NOT change when a reviewer would expect it to. State a tradeoff in one line only where more than one approach is plausible.
 2. **E2E test plan** — required. Derive it from the `PRODUCT.md` flows:
    - Desktop: exact flows to drive in the running app per `.agents/skills/test-desktop-app/SKILL.md` — the Workspace state to open, the actions to perform, and the visible result to confirm. Name screens and controls, not "manually test the UI".
-   - Web: the same flows via the dev server with `?test=1` when the behavior is cross-surface (requires `VITE_TEST_CONVEX_URL` and `VITE_TEST_WORKSPACE_ID` in `apps/www/.env.local`).
    - Unit/integration tests worth writing, named by module.
    - Commands: `pnpm check` for iteration, `pnpm build:desktop` for final confidence.
 

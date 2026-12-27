@@ -55,16 +55,14 @@ This repo is a pnpm workspace:
 .
 ├── apps
 │   ├── desktop  # Electron desktop app (the main Hubble app)
-│   ├── web      # Astro landing page (hubble.md homepage)
-│   └── www      # React + Convex web app (Hubble in the browser. HEAVILY WIP)
+│   └── web      # Astro landing page (hubble.md homepage)
 └── packages
+    ├── chat           # Chat integrations
+    ├── commands       # Command definitions
+    ├── core           # Shared utilities
     ├── editor         # Framework-agnostic Markdown editor core (Tiptap + Markdown conversion)
-    ├── ui             # Shared React editor UI built on the editor core
     ├── runtime        # Runtime injected into HTML Apps and Embeds
-    ├── sync           # Filesystem sync engine (HEAVILY WIP)
-    ├── convex-client  # Convex client used by the sync engine
-    ├── sync-backend   # Convex backend powering Cloud Sync
-    └── cli            # `hubble` CLI for syncing a folder from the terminal
+    └── ui             # Shared React editor UI built on the editor core
 ```
 
 ## Common commands
@@ -74,7 +72,7 @@ From the repo root:
 ```sh
 pnpm install          # install dependencies
 pnpm dev:desktop      # run the desktop app in dev
-pnpm dev:www          # run the web app in dev
+pnpm dev:web          # run the marketing site in dev
 pnpm build            # check, build all packages, and typecheck
 pnpm bundle:desktop:mac   # build a production desktop bundle for macOS
 pnpm check            # run Biome

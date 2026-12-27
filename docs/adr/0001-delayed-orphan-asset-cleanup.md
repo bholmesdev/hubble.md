@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Retired with the Convex backend.
 
 ## Context
 

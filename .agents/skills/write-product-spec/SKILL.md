@@ -15,7 +15,7 @@ The product spec settles the product decisions and spells out the user flow. A m
 
 Stay out of implementation. No internal types, state layout, data flow, module architecture, or file paths. Those belong in the companion `TECH.md` from `write-tech-spec`.
 
-"User" means the consumer of the surface: the person using Hubble desktop or web, or the developer invoking `hubble` for CLI surfaces.
+"User" means the person using Hubble.
 
 Write specs to `specs/<id>/PRODUCT.md`, where `<id>` is a GitHub issue id prefixed with `gh-` (for example `specs/gh-456/PRODUCT.md`) or a short kebab-case feature name. `specs/` should contain only id-named directories as direct children. Use the sibling `TECH.md` path for the same id.
 
@@ -27,12 +27,12 @@ Gather only enough context to write observable behavior:
 
 - The existing user journey and the desired one.
 - Nearby Hubble screens, flows, and design-system primitives the experience should reuse. Do not invent a new visual system.
-- Project vocabulary from `CONTEXT.md`: Workspace, Workspace Folder, Plain Folder, Loose File, Cloud Sync, Markdown File, Asset, Embed, Embed Bundle, Workspace Snapshot.
+- Project vocabulary from `CONTEXT.md`: Workspace, Workspace Folder, Plain Folder, Loose File, Markdown File, Asset, Embed.
 
 ## Structure
 
 1. **Summary** — 1-2 sentences: the feature and the outcome.
-2. **Flows** — the core of the spec. For each user flow, spell it out step by step: where the user starts, what they do, what they see at each step. Group the decisions that shape each flow as short bullets directly under it: inputs and their results, error and empty states, cross-surface (desktop vs web) differences, and what stays unchanged. One bullet per decision; state the choice, not the options considered.
+2. **Flows** — the core of the spec. For each user flow, spell it out step by step: where the user starts, what they do, what they see at each step. Group the decisions that shape each flow as short bullets directly under it: inputs and their results, error and empty states, and what stays unchanged. One bullet per decision; state the choice, not the options considered.
 3. **Out of scope** — bullets for what this slice deliberately does not do, including anything from the original issue that was dropped and why in a few words.
 
 Optional, only when they earn their lines:
@@ -47,7 +47,7 @@ Do not include implementation, module breakdown, engineering validation, or succ
 - Every bullet is a testable, observable behavior: what the user does and what they see.
 - Cover the happy path completely, then only the edge cases where the answer is not obvious: error, empty, offline, conflict, and cancellation states that a reviewer would otherwise have to guess.
 - Name existing primitives the user experiences (dialog, toast, popover, menu item) rather than describing new UI from scratch.
-- Note Workspace-state differences (Workspace Folder, Plain Folder, Loose File, synced) only when the behavior actually differs.
+- Note Workspace-state differences (Workspace Folder, Plain Folder, Loose File) only when the behavior actually differs.
 - Target 20-60 lines total. If a section restates another, collapse it. Long numbered invariant lists are a smell: fold them into the flow they belong to.
 
 ## Keep Current

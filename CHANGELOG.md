@@ -11,6 +11,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Hubble retires the experimental browser editor and the `hubble cloud` commands. Desktop folders stay on disk. [#401](https://github.com/bholmesdev/hubble.md/pull/401)
+
 ### Fixed
 
 ## [0.4.1] - 2026-12-06
