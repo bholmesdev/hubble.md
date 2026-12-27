@@ -254,6 +254,7 @@ jobs:
           VITE_TLDRAW_LICENSE_KEY: ${{ secrets.TLDRAW_LICENSE_KEY }}
         run: node scripts/require-tldraw-license.mjs
       - name: Build desktop
+        shell: bash
         env:
           VITE_TLDRAW_LICENSE_KEY: ${{ env.REQUIRE_TLDRAW_LICENSE == 'true' && secrets.TLDRAW_LICENSE_KEY || '' }}
         run: pnpm --filter @hubble.md/desktop... --if-present build && pnpm --filter @hubble.md/desktop exec electron-vite build
