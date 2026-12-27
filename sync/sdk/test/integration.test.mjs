@@ -485,7 +485,9 @@ test(
     assert.equal(cli("daemon-status").pid, pid);
     await waitForExit(pid);
     await assert.rejects(
-      stat(join(stateDir, process.platform === "win32" ? "ss.pipe" : "ss.sock")),
+      stat(
+        join(stateDir, process.platform === "win32" ? "ss.pipe" : "ss.sock"),
+      ),
       { code: "ENOENT" },
     );
 
