@@ -68,10 +68,6 @@ fn walk(dir: &File, parent: &str, cache: &HashMap<&str, &Entry>, out: &mut Sampl
         let m = file.metadata()?;
         let directory = m.is_dir();
         ensure!(directory || m.is_file(), "object type changed during scan");
-        ensure!(
-            directory || m.nlink() == 1,
-            "hard-linked files are unsupported: {name:?}"
-        );
         let k = key(&m);
         let mut e = Entry {
             key: k.clone(),
@@ -100,6 +96,8 @@ fn walk(dir: &File, parent: &str, cache: &HashMap<&str, &Entry>, out: &mut Sampl
                 Some(h.finalize().to_hex().to_string())
             };
         }
+        // Package managers link into external stores. Only two paths inside
+        // this Folder would make native identity ambiguous.
         ensure!(
             out.insert(k.clone(), e).is_none(),
             "duplicate filesystem identity during scan"

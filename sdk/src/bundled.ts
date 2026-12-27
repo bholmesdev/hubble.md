@@ -12,7 +12,12 @@ export function binaryPath(): string {
   const pkg = require("../package.json");
   const name = `@simple-sync/${process.platform}-${process.arch}`;
   let root = dirname(require.resolve("../package.json"));
-  if (!pkg.os) {
+  if (
+    pkg.bundledTargets &&
+    !pkg.bundledTargets.includes(`${process.platform}-${process.arch}`)
+  )
+    throw new Error("This package only includes a macOS daemon");
+  if (!pkg.os && !pkg.bundledTargets) {
     if (!pkg.optionalDependencies?.[name])
       throw new Error(
         `No bundled Simple Sync executable for ${process.platform}-${process.arch}`,

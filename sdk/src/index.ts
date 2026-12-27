@@ -59,6 +59,8 @@ export interface SubscribeOptions {
 export interface DaemonInfo {
   pid: number;
   version: number;
+  release: string;
+  schema: number;
   observers: number;
 }
 export class ProtocolError extends Error {}
@@ -116,8 +118,14 @@ async function* frames<T>(
         if (!line) continue;
         const msg = JSON.parse(line);
         if (msg.version !== 1)
-          throw new ProtocolError("Incompatible Simple Sync daemon");
+          throw new ProtocolError(`Incompatible Simple Sync daemon protocol ${msg.version}. Expected 1. Update and restart Simple Sync.`);
         if (msg.error) throw new ProtocolError(msg.error);
+        // A new daemon may own the socket when a subscription reconnects.
+        const alpha = /^0\.0\.1-alpha\.([1-9]\d*)$/.exec(msg.release);
+        if (!alpha || Number(alpha[1]) < 3 || msg.schema !== 1)
+          throw new ProtocolError(
+            `Incompatible Simple Sync daemon (release ${msg.release ?? "unknown"}, schema ${msg.schema ?? "unknown"}). Update and restart Simple Sync. Expected 0.0.1-alpha.3 or later in this alpha series with schema 1.`,
+          );
         if (!("result" in msg))
           throw new ProtocolError("Malformed Simple Sync response");
         yield msg.result as T;

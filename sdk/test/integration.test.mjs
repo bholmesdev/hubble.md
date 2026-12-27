@@ -22,7 +22,8 @@ async function setup(t) {
   const cli = (...args) =>
     JSON.parse(
       execFileSync(binary, ["--state", stateDir, ...args], {
-        encoding: "utf8", stdio: "pipe",
+        encoding: "utf8",
+        stdio: "pipe",
       }),
     );
   const client = await start();
@@ -50,7 +51,13 @@ test(
       second.openFolder(path),
     ]);
     assert.equal(a.id, b.id);
-    assert.deepEqual(cli("daemon-status"), { pid, observers: 1, version: 1 });
+    assert.deepEqual(cli("daemon-status"), {
+      pid,
+      observers: 1,
+      version: 1,
+      schema: 1,
+      release: (await client.status()).release,
+    });
     assert.equal((await stat(join(stateDir, "ss.sock"))).mode & 0o777, 0o600);
     assert.throws(
       () =>
@@ -192,3 +199,33 @@ test(
     }
   },
 );
+
+test("rejects old releases, unversioned daemons and incompatible schemas before opening folders", async (t) => {
+  const { createServer } = await import("node:net");
+  const dir = await mkdtemp(join(tmpdir(), "ss-"));
+  const responses = [
+    {},
+    { release: "0.0.1-alpha.2", schema: 1 },
+    { release: "0.0.1-alpha.3", schema: 2 },
+    { release: "0.0.1-alpha.10", schema: 1 },
+  ];
+  const server = createServer((socket) =>
+    socket.once("data", () => {
+      const info = { version: 1, ...responses.shift() };
+      socket.end(JSON.stringify({ ...info, result: info }) + "\n");
+    }),
+  );
+  await new Promise((resolve) => server.listen(join(dir, "ss.sock"), resolve));
+  t.after(async () => {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(
+      SimpleSync.connect({ stateDir: dir, binary }),
+      ProtocolError,
+    );
+  }
+  const client = await SimpleSync.connect({ stateDir: dir });
+  client.close();
+});

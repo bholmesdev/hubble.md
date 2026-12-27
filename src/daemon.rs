@@ -4,7 +4,7 @@ use crate::{Command, observer::Worker};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use simple_sync::store::{Folder, Store};
+use simple_sync::store::{Folder, SCHEMA_VERSION, Store};
 use std::{
     collections::HashMap,
     fs::{self, File, Permissions},
@@ -20,6 +20,7 @@ use std::{
 
 const SOCKET: &str = "ss.sock";
 const VERSION: u8 = 1;
+const RELEASE: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Serialize, Deserialize)]
 struct Request {
@@ -56,7 +57,7 @@ impl Service {
         let reply = match command {
             Command::Daemon { .. } => bail!("daemon already running"),
             Command::DaemonStatus => {
-                json!({"pid":std::process::id(),"version":VERSION,"observers":self.workers.lock().unwrap().len()})
+                json!({"pid":std::process::id(),"version":VERSION,"release":RELEASE,"schema":SCHEMA_VERSION,"observers":self.workers.lock().unwrap().len()})
             }
             Command::Add { path } => {
                 ensure!(path.is_absolute(), "absolute path required");
@@ -146,10 +147,14 @@ fn send(stream: &mut UnixStream, value: &Value) -> Result<()> {
     #[derive(Serialize)]
     struct Response<'a> {
         version: u8,
+        release: &'static str,
+        schema: i64,
         result: &'a Value,
     }
     let mut frame = serde_json::to_vec(&Response {
         version: VERSION,
+        release: RELEASE,
+        schema: SCHEMA_VERSION,
         result: value,
     })?;
     frame.push(b'\n');

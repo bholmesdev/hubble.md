@@ -10,7 +10,7 @@ The watcher can lose every notification. A periodic scan can start even when the
 
 | Property | What TLC checks |
 | --- | --- |
-| IndexValid | Committed paths never alias one native object. Hard links are excluded. |
+| IndexValid | Committed paths never alias one native object. Two hard links to the same object within one Folder abort the scan. Links outside the Folder do not affect uniqueness inside it. |
 | CompleteBatch | Only a completed validation can change the index. Interruptions leave it intact. |
 | ProtectRoot | Missing and unrelated roots cannot change the index. An observed identity mismatch blocks automatic resumption. |
 | KeepHints | A hint received mid-scan stays pending through completion or interruption. |

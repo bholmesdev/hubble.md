@@ -109,6 +109,22 @@ fn one_false_empty_scan_does_not_retire_a_moving_file() -> Result<()> {
 }
 
 #[test]
+fn external_hard_link_has_one_identity_inside_folder() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let root = d.path().canonicalize()?.join("folder");
+    fs::create_dir(&root)?;
+    fs::write(d.path().join("store"), "data")?;
+    fs::hard_link(d.path().join("store"), root.join("linked"))?;
+    let key = scan::root_key(&root)?;
+    let sample = scan::observe(&root, &key, &Index::new())?;
+    assert_eq!(sample.len(), 1);
+    fs::rename(root.join("linked"), root.join("renamed"))?;
+    let moved = scan::observe(&root, &key, &sample)?;
+    assert_eq!(sample.keys().next(), moved.keys().next());
+    Ok(())
+}
+
+#[test]
 fn incomplete_observation_preserves_the_index() -> Result<()> {
     let d = tempfile::tempdir()?;
     let root = d.path().join("folder");
@@ -168,5 +184,16 @@ fn failed_event_insert_rolls_back_nodes_and_sequence() -> Result<()> {
     assert_eq!(store.snapshot(&id)?, initial);
     conn.execute_batch("DROP TRIGGER fail")?;
     assert_eq!(store.refresh(&id, false)?.sequence, 1);
+    Ok(())
+}
+
+#[test]
+fn newer_index_is_left_untouched() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = rusqlite::Connection::open(dir.path().join("index.sqlite"))?;
+    db.pragma_update(None, "user_version", 2)?;
+    assert!(Store::open(dir.path()).is_err());
+    let tables: i64 = db.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+    assert_eq!(tables, 0);
     Ok(())
 }

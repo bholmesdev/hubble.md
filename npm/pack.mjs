@@ -62,7 +62,7 @@ const optionalDependencies = Object.fromEntries(
   Object.keys(platforms).map((key) => [`@simple-sync/${key}`, version]),
 );
 
-function pack(channel, pkg) {
+function pack(channel, pkg, executable = binary) {
   const out = resolve("target/npm", channel);
   mkdirSync(out, { recursive: true });
   const stage = mkdtempSync(join(out, "stage-"));
@@ -71,10 +71,10 @@ function pack(channel, pkg) {
       join(stage, "package.json"),
       JSON.stringify({ ...pkg, version }, null, 2),
     );
-    if (pkg.os) {
+    if (pkg.os || pkg.bundledTargets) {
       mkdirSync(join(stage, "bin"));
       const dest = join(stage, "bin/simple-sync");
-      copyFileSync(binary, dest);
+      copyFileSync(executable, dest);
       chmodSync(dest, 0o755);
     }
     if (pkg.name === main.name) {
@@ -102,3 +102,26 @@ function pack(channel, pkg) {
 pack("registry", { name: `@simple-sync/${target}`, ...native });
 pack("registry", { ...main, optionalDependencies });
 pack(`local/${target}`, { ...main, ...native, private: true });
+
+if (process.argv.includes("--universal-mac")) {
+  if (process.platform !== "darwin") throw new Error("Build on macOS");
+  const targets = ["darwin-arm64", "darwin-x64"];
+  const slices = targets.map((key) => {
+    const arch = platforms[key];
+    run("cargo", ["build", "--locked", "--release", "--target", arch]);
+    return resolve(
+      process.env.CARGO_TARGET_DIR || "target",
+      arch,
+      "release/simple-sync",
+    );
+  });
+  const universal = resolve("target/npm/simple-sync");
+  run("lipo", ["-create", ...slices, "-output", universal]);
+  run("codesign", ["--force", "--sign", "-", universal]);
+  // Keep the JS import usable for cross-platform typechecks and external daemons.
+  pack(
+    "local/darwin-universal",
+    { ...main, bundledTargets: targets, private: true },
+    universal,
+  );
+}

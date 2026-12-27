@@ -12,6 +12,7 @@ use std::{
 };
 use uuid::Uuid;
 
+pub const SCHEMA_VERSION: i64 = 1;
 const RETAIN: i64 = 128;
 #[derive(Clone, Serialize)]
 pub struct Folder {
@@ -80,6 +81,12 @@ impl Store {
         let state = path.canonicalize()?;
         let db = Connection::open(state.join("index.sqlite"))?;
         db.busy_timeout(Duration::from_secs(5))?;
+        // Alpha 1 and 2 used this schema without setting SQLite's user_version.
+        let schema: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        ensure!(
+            schema == 0 || schema == SCHEMA_VERSION,
+            "unsupported Simple Sync index schema {schema}; expected {SCHEMA_VERSION}"
+        );
         db.execute_batch(
             "PRAGMA journal_mode=WAL;
           PRAGMA foreign_keys=ON;
@@ -94,6 +101,9 @@ impl Store {
             folder TEXT REFERENCES folders(id) ON DELETE CASCADE, seq INTEGER, data TEXT NOT NULL,
             PRIMARY KEY(folder,seq));",
         )?;
+        if schema == 0 {
+            db.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
         Ok(Self { db, state })
     }
     pub fn list(&self) -> Result<Vec<Folder>> {

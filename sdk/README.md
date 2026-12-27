@@ -4,7 +4,7 @@ A TypeScript client for Simple Sync's local Unix socket. It runs in Node 22+ or 
 
 ## Install from a checkout
 
-From the Simple Sync repository, run `cargo build --release --locked`, then `cd sdk && npm ci && npm pack`. In the consuming app, run `npm install /absolute/path/to/simple-sync-client-0.0.1-alpha.2.tgz` (or use the app's package manager). This package is unpublished.
+From the Simple Sync repository, run `cargo build --release --locked`, then `cd sdk && npm ci && npm pack`. In the consuming app, run `npm install /absolute/path/to/simple-sync-client-0.0.1-alpha.3.tgz` (or use the app's package manager). This package is unpublished.
 
 Start `simple-sync daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
 
