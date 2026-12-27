@@ -1,6 +1,6 @@
 # Simple Sync
 
-Observe local folders from a terminal or an application. The Rust CLI keeps a SQLite index outside the working tree and emits replayable JSON batches for changes it observes. Run one foreground watcher per Folder. This first milestone covers **local observation only**. There is no Vault, network transfer, encryption, desktop UI or installed background service yet.
+Observe local folders from a terminal or an application. The Rust CLI keeps a SQLite index outside the working tree and emits replayable JSON batches for changes it observes. The shared daemon runs one observer per registered Folder for multiple CLI and [TypeScript SDK](sdk/README.md) clients. This release covers **local observation only**. Vaults, encryption and network transfer are outside this milestone.
 
 ## Try it
 
@@ -23,12 +23,20 @@ simple-sync watch "$demo/notes"
 
 The rename preserves the node ID. The last command prints status and follows new changes until Ctrl-C. Edit the file in another terminal to see a batch. No network account or editor plugin is required.
 
+## Share observers between apps
+
+Run `simple-sync daemon` in a dedicated terminal. Use the same state directory across terminals. Run `simple-sync daemon-status` to check its PID, protocol version and observer count. The daemon restores registrations at startup and new commands automatically connect. Use Ctrl-C in its terminal to stop it. An app may also launch the binary in the background as described in the [SDK guide](sdk/README.md). For a detached daemon use SIGTERM with the PID from daemon-status. A new instance replaces a leftover socket after acquiring the process lock.
+
+The state directory must be owned by the current user and private (0700). The socket is local to this Unix account. Any process with access to it can use the entire API, including forgetting a registration. Do not expose it to untrusted web content.
+
 ## Commands
 
 Use the registered path or Folder ID from `list`. Prefer IDs when the directory is unavailable.
 
 | Command | Behavior |
 | --- | --- |
+| `daemon [--interval 60]` | Run one shared service per state directory. Set the periodic scan interval in seconds. |
+| `daemon-status` | Report the running process and worker count. |
 | `add PATH` | Register an existing directory and scan. Reopening the same canonical root reuses its registration. Overlapping roots have independent indexes. |
 | `list` | Show registration IDs, paths, latest status and sequences. |
 | `scan FOLDER` | Reconcile once. Inspect the returned status. Failed reads preserve the previous index. |
@@ -52,13 +60,14 @@ A missing root reports `unavailable`. An unrelated root at the same path reports
 - The observer scans the entire tree on each coalesced wakeup. Unchanged file digests are reused based on native identity, size, modification and change timestamps. Large files are hashed incrementally. Timestamp or native ID reuse can fool this heuristic.
 - The Unix adapter skips symlinks and special entries. A hard-linked regular file, unreadable subtree or non-UTF-8 name stops that scan. The SQLite index includes plaintext filenames and digests. Keep the state directory private.
 - A deletion needs two agreeing observations. This reduces false deletions without guaranteeing an atomic view of a changing disk. A missed rename with no native continuity can still appear as a delete and create.
-- Each `watch` process owns its watcher. Concurrent scans use generation checks. There is no shared IPC daemon yet.
+- When started without a daemon, `watch` runs a standalone observer for its lifetime. Start the daemon before subscribers to share observers. The daemon sets the interval for attached watches. Concurrent scans use generation checks.
 
 ## Verification
 
 ```sh
 cargo test --locked
 ./check --rust
+(cd sdk && npm ci && npm test)
 ```
 
 The second command requires Java 21, curl and shasum. It downloads the pinned TLA+ tools 1.8.0 jar, verifies its checksum and caches it outside the checkout. Set `TLA_JAR` to use an existing jar. Run `./check` for models alone or `./check --traces` to inspect the two expected counterexamples.
@@ -66,3 +75,4 @@ The second command requires Java 21, curl and shasum. It downloads the pinned TL
 - [Identity](spec/identity.md) covers IDs and tree structure. [Examples.tla](spec/Examples.tla) generates before/after cases for the actual Rust resolver.
 - [Observation](spec/observation.md) covers scans, concurrent changes, lost notifications and eventual convergence.
 - [Publication and registry](spec/publication.md) cover deletion evidence, atomic replay, stale workers and overlapping roots.
+- [Subscriptions](spec/Subscriptions.tla) checks independent readers, gap-free replay and eventual catch-up after reconnection. See [IPC v1](spec/ipc.md) for the wire format.

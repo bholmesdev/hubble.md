@@ -1,17 +1,13 @@
+mod daemon;
+mod observer;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
-use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
-use simple_sync::{
-    scan,
-    store::{Folder, Store},
-};
+use simple_sync::store::Store;
 use std::{
     io::{self, Write},
     path::PathBuf,
-    sync::mpsc::{RecvTimeoutError, sync_channel},
-    time::{Duration, Instant},
 };
 
 #[derive(Parser)]
@@ -27,8 +23,16 @@ struct Cli {
     command: Command,
 }
 
-#[derive(Subcommand)]
+#[derive(Subcommand, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
 enum Command {
+    /// Run a shared local service for every registered Folder
+    Daemon {
+        #[arg(long,default_value_t=60,value_parser=clap::value_parser!(u64).range(1..=86400))]
+        interval: u64,
+    },
+    /// Show protocol version, process ID and active observer count
+    DaemonStatus,
     /// Register an existing directory and scan it
     Add { path: PathBuf },
     /// Show registered Folders and last observed status
@@ -49,8 +53,9 @@ enum Command {
         /// Replay changes after this sequence before following
         #[arg(long)]
         after: Option<i64>,
-        /// Periodic full scan interval in seconds
+        /// Standalone scan interval in seconds. A running daemon uses its own interval
         #[arg(long,default_value_t=60,value_parser=clap::value_parser!(u64).range(1..=86400))]
+        #[serde(default)]
         interval: u64,
     },
     /// Clear a mismatch pause after restoring the original root
@@ -65,105 +70,6 @@ fn print_json(value: impl Serialize) -> Result<()> {
     out.write_all(b"\n")?;
     out.flush()?;
     Ok(())
-}
-
-fn watch(
-    mut store: Store,
-    state: PathBuf,
-    f: Folder,
-    after: Option<i64>,
-    interval: u64,
-) -> Result<()> {
-    let mut cursor = after.unwrap_or(f.sequence);
-    ensure!((0..=f.sequence).contains(&cursor), "invalid sequence");
-    // Keep stdout backpressure out of the observer. The durable cursor
-    // covers any number of coalesced wakeups, including a blocked writer.
-    let reader = Store::open(&state)?;
-    let (pulse, changed) = sync_channel(1);
-    let id = f.id.clone();
-    let worker = std::thread::spawn(move || observe_loop(&mut store, f, interval, pulse));
-    let mut status = String::new();
-    while changed.recv().is_ok() {
-        let current = reader.lookup(&id)?;
-        if status != current.status {
-            print_json(json!({"type":"status","folder":current}))?;
-            status = current.status.clone();
-        }
-        if current.sequence > cursor {
-            let msg = reader.events(&id, cursor)?;
-            print_json(&msg)?;
-            if msg["type"] == "resyncRequired" {
-                return Ok(());
-            }
-            cursor = msg["folder"]["sequence"]
-                .as_i64()
-                .context("missing sequence")?;
-        }
-    }
-    worker
-        .join()
-        .map_err(|_| anyhow::anyhow!("observer stopped"))?
-}
-
-fn observe_loop(
-    store: &mut Store,
-    f: Folder,
-    interval: u64,
-    pulse: std::sync::mpsc::SyncSender<()>,
-) -> Result<()> {
-    let (tx, rx) = sync_channel(1);
-    let mut watcher = None;
-    let mut status = f.status.clone();
-    loop {
-        // Watcher hints are bounded and coalesced. A hint during scanning
-        // waits in the channel for the next pass, including the initial one.
-        if watcher.is_none()
-            && status != "mismatch"
-            && scan::root_key(&f.path).is_ok_and(|key| f.matches_root(&key))
-        {
-            let sender = tx.clone();
-            let attach = || -> notify::Result<_> {
-                let mut w = RecommendedWatcher::new(
-                    move |event: notify::Result<notify::Event>| {
-                        if event.is_ok_and(|e| e.kind.is_access()) {
-                            return;
-                        }
-                        let _ = sender.try_send(());
-                    },
-                    Config::default().with_follow_symlinks(false),
-                )?;
-                w.watch(&f.path, RecursiveMode::Recursive)?;
-                Ok(w)
-            };
-            match attach() {
-                Ok(w) => watcher = Some(w),
-                Err(e) => eprintln!("Watcher unavailable; polling instead: {e}"),
-            }
-        }
-        let current = match store.refresh(&f.id, false) {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("Scan interrupted: {e:#}");
-                store.lookup(&f.id)?
-            }
-        };
-        if current.status == "mismatch" || current.status == "unavailable" {
-            watcher = None;
-        }
-        status = current.status;
-        let _ = pulse.try_send(());
-        if rx.recv_timeout(Duration::from_secs(interval)).is_ok() {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < deadline {
-                if matches!(
-                    rx.recv_timeout(Duration::from_millis(250)),
-                    Err(RecvTimeoutError::Timeout)
-                ) {
-                    break;
-                }
-            }
-        }
-    }
 }
 
 fn main() -> Result<()> {
@@ -190,8 +96,35 @@ fn main() -> Result<()> {
         let target = existing.canonicalize()?.join(suffix);
         ensure!(!target.starts_with(&p), "choose --state outside the Folder");
     }
+    let mut command = cli.command;
+    match &mut command {
+        Command::Daemon { interval } => return daemon::run(state, *interval),
+        Command::Add { path } => *path = std::path::absolute(&*path)?,
+        Command::Scan { folder }
+        | Command::Watch { folder, .. }
+        | Command::Snapshot { folder }
+        | Command::Events { folder, .. }
+        | Command::Resume { folder }
+        | Command::Forget { folder } => {
+            if uuid::Uuid::parse_str(folder).is_err() {
+                *folder = std::path::absolute(&*folder)?
+                    .to_str()
+                    .context("expected UTF-8 path")?
+                    .to_string();
+            }
+        }
+        _ => {}
+    }
+    if daemon::forward(&state, &command)? {
+        return Ok(());
+    }
+    ensure!(
+        !matches!(command, Command::DaemonStatus),
+        "daemon is not running"
+    );
     let mut store = Store::open(&state)?;
-    match cli.command {
+    match command {
+        Command::Daemon { .. } | Command::DaemonStatus => unreachable!(),
         Command::List => print_json(store.list()?),
         Command::Add { path } => {
             let f = store.register(&path)?;
@@ -209,7 +142,11 @@ fn main() -> Result<()> {
             interval,
         } => {
             let f = store.lookup(&folder)?;
-            watch(store, state, f, after, interval)
+            daemon::Service::new(state, interval).subscribe(&store, f, after, true, |msg| match msg
+            {
+                Some(value) => print_json(value),
+                None => Ok(()),
+            })
         }
         Command::Forget { folder } => {
             let f = store.lookup(&folder)?;

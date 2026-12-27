@@ -1,0 +1,298 @@
+import { spawn } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { createConnection } from "node:net";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+export { FolderView } from "./view.js";
+export type { PathChange } from "./view.js";
+
+export interface FolderInfo {
+  id: string;
+  path: string;
+  status:
+    "initializing" | "available" | "incomplete" | "unavailable" | "mismatch";
+  sequence: number;
+}
+
+export interface FolderNode {
+  id: string;
+  parentId: string | null;
+  name: string;
+  kind: "file" | "directory";
+  size: number;
+  digest: string | null;
+}
+
+export type Change =
+  | { type: "deleted"; id: string }
+  | { type: "created" | "modified" | "moved" | "renamed"; node: FolderNode };
+export interface Batch {
+  sequence: number;
+  changes: Change[];
+}
+export interface Snapshot {
+  folder: FolderInfo;
+  nodes: FolderNode[];
+}
+export type Replay =
+  | { type: "events"; folder: FolderInfo; batches: Batch[] }
+  | { type: "resyncRequired"; folder: FolderInfo };
+type Status = { type: "status"; folder: FolderInfo };
+export type Update =
+  | Status
+  | ({ type: "snapshot" } & Snapshot)
+  | ({ type: "batch"; folder: FolderInfo } & Batch);
+
+export interface ConnectOptions {
+  stateDir?: string;
+  /** Explicitly opt into launching a trusted bundled executable when absent. */
+  binary?: string;
+}
+export interface SubscribeOptions {
+  after?: number;
+  signal?: AbortSignal;
+  /** Retry transport failures from the last consumed batch. Defaults to true. */
+  reconnect?: boolean;
+}
+export interface DaemonInfo {
+  pid: number;
+  version: number;
+  observers: number;
+}
+export class ProtocolError extends Error {}
+
+type Command = { op: string; [key: string]: unknown };
+type Request = <T>(command: Command, signal?: AbortSignal) => AsyncGenerator<T>;
+
+function retryable(error: unknown) {
+  return [
+    "ENOENT",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "EPIPE",
+    "ETIMEDOUT",
+    "ERR_STREAM_PREMATURE_CLOSE",
+  ].includes((error as NodeJS.ErrnoException)?.code ?? "");
+}
+
+function disconnected() {
+  return Object.assign(new Error("Simple Sync daemon disconnected"), {
+    code: "ECONNRESET",
+  });
+}
+
+async function* frames<T>(
+  state: string,
+  command: Command,
+  signal: AbortSignal,
+): AsyncGenerator<T> {
+  signal.throwIfAborted();
+  const info = await stat(state);
+  if (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) {
+    throw new ProtocolError(
+      "Expected a private Simple Sync state directory owned by this user",
+    );
+  }
+  signal.throwIfAborted();
+  const socket = createConnection({ path: join(state, "ss.sock"), signal });
+  socket.setEncoding("utf8");
+  // The daemon sends a blank line every five seconds to idle subscribers.
+  socket.setTimeout(command.op === "watch" ? 30_000 : 120_000, () =>
+    socket.destroy(
+      Object.assign(new Error("Daemon timed out"), { code: "ETIMEDOUT" }),
+    ),
+  );
+  try {
+    socket.write(JSON.stringify({ version: 1, command }) + "\n");
+    let pending = "";
+    for await (const chunk of socket) {
+      pending += chunk;
+      let end: number;
+      while ((end = pending.indexOf("\n")) >= 0) {
+        const line = pending.slice(0, end);
+        pending = pending.slice(end + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        if (msg.version !== 1)
+          throw new ProtocolError("Incompatible Simple Sync daemon");
+        if (msg.error) throw new ProtocolError(msg.error);
+        if (!("result" in msg))
+          throw new ProtocolError("Malformed Simple Sync response");
+        yield msg.result as T;
+      }
+    }
+    throw disconnected();
+  } finally {
+    socket.destroy();
+  }
+}
+
+async function first<T>(input: AsyncGenerator<T>): Promise<T> {
+  for await (const result of input) return result;
+  throw disconnected();
+}
+
+export class SimpleSync {
+  private readonly controller = new AbortController();
+  private readonly request: Request;
+
+  private constructor(readonly stateDir: string) {
+    this.request = (command, signal) =>
+      frames(
+        stateDir,
+        command,
+        signal
+          ? AbortSignal.any([signal, this.controller.signal])
+          : this.controller.signal,
+      );
+  }
+
+  static async connect(options: ConnectOptions = {}): Promise<SimpleSync> {
+    const client = new SimpleSync(
+      resolve(
+        options.stateDir ??
+          process.env.SIMPLE_SYNC_STATE ??
+          join(homedir(), ".simple-sync"),
+      ),
+    );
+    try {
+      await client.status();
+    } catch (error) {
+      if (
+        !options.binary ||
+        !["ENOENT", "ECONNREFUSED"].includes(
+          (error as NodeJS.ErrnoException).code ?? "",
+        )
+      )
+        throw error;
+      const child = spawn(
+        resolve(options.binary),
+        ["--state", client.stateDir, "daemon"],
+        { detached: true, stdio: "ignore" },
+      );
+      await new Promise<void>((ok, fail) => {
+        child.once("error", fail);
+        child.once("spawn", () => {
+          child.unref();
+          ok();
+        });
+      });
+      // Another process may win the daemon lock during simultaneous startup.
+      for (let i = 0; ; i++) {
+        await sleep(50);
+        try {
+          await client.status();
+          break;
+        } catch (e) {
+          if (i >= 99 || !retryable(e)) throw e;
+        }
+      }
+    }
+    return client;
+  }
+
+  status() {
+    return first(this.request<DaemonInfo>({ op: "daemonStatus" }));
+  }
+  listFolders() {
+    return first(this.request<FolderInfo[]>({ op: "list" }));
+  }
+
+  /** Register or reuse a local root. Closing the client preserves registration. */
+  async openFolder(path: string) {
+    const info = await first(
+      this.request<FolderInfo>({ op: "add", path: resolve(path) }),
+    );
+    return this.folder(info.id);
+  }
+
+  folder(id: string) {
+    if (
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id)
+    )
+      throw new TypeError("Expected a Folder ID returned by the daemon");
+    return new Folder(id, this.request, this.controller.signal);
+  }
+  close() {
+    this.controller.abort();
+  }
+}
+
+export class Folder {
+  constructor(
+    readonly id: string,
+    private request: Request,
+    private closed: AbortSignal,
+  ) {}
+  snapshot(signal?: AbortSignal) {
+    return first(
+      this.request<Snapshot>({ op: "snapshot", folder: this.id }, signal),
+    );
+  }
+  events(after: number) {
+    return first(
+      this.request<Replay>({ op: "events", folder: this.id, after }),
+    );
+  }
+  scan() {
+    return first(this.request<FolderInfo>({ op: "scan", folder: this.id }));
+  }
+  resume() {
+    return first(this.request<FolderInfo>({ op: "resume", folder: this.id }));
+  }
+
+  /** Snapshot followed by gap-free batches. Status never advances the cursor. */
+  async *subscribe(options: SubscribeOptions = {}): AsyncGenerator<Update> {
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, this.closed])
+      : this.closed;
+    let cursor = options.after;
+    let backoff = 100;
+    while (!signal.aborted) {
+      try {
+        if (cursor === undefined) {
+          const snapshot = await this.snapshot(signal);
+          cursor = snapshot.folder.sequence;
+          yield { type: "snapshot", ...snapshot };
+          if (signal.aborted) return;
+        }
+        for await (const msg of this.request<Replay | Status>(
+          { op: "watch", folder: this.id, after: cursor },
+          signal,
+        )) {
+          if (signal.aborted) return;
+          backoff = 100;
+          if (msg.folder.id !== this.id)
+            throw new ProtocolError("Unexpected Folder ID");
+          if (msg.type === "resyncRequired") {
+            cursor = undefined;
+            break;
+          }
+          if (msg.type === "status") {
+            yield msg;
+            continue;
+          }
+          for (const batch of msg.batches) {
+            if (signal.aborted) return;
+            if (batch.sequence !== cursor + 1)
+              throw new ProtocolError("Non-contiguous event stream");
+            yield { type: "batch", folder: msg.folder, ...batch };
+            cursor = batch.sequence;
+          }
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        if (options.reconnect === false || !retryable(error)) throw error;
+        try {
+          await sleep(backoff, undefined, { signal });
+        } catch (cause) {
+          if (signal.aborted) return;
+          throw cause;
+        }
+        backoff = Math.min(3000, backoff * 2);
+      }
+    }
+  }
+}
