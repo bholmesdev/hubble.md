@@ -9,10 +9,15 @@ export { FolderView } from "./view.js";
 export type { PathChange } from "./view.js";
 
 export interface FolderInfo {
+  persistent: boolean;
   id: string;
   path: string;
   status:
-    "initializing" | "available" | "incomplete" | "unavailable" | "mismatch";
+    | "initializing"
+    | "available"
+    | "incomplete"
+    | "unavailable"
+    | "mismatch";
   sequence: number;
 }
 
@@ -118,13 +123,15 @@ async function* frames<T>(
         if (!line) continue;
         const msg = JSON.parse(line);
         if (msg.version !== 1)
-          throw new ProtocolError(`Incompatible Simple Sync daemon protocol ${msg.version}. Expected 1. Update and restart Simple Sync.`);
+          throw new ProtocolError(
+            `Incompatible Simple Sync daemon protocol ${msg.version}. Expected 1. Update and restart Simple Sync.`,
+          );
         if (msg.error) throw new ProtocolError(msg.error);
         // A new daemon may own the socket when a subscription reconnects.
         const alpha = /^0\.0\.1-alpha\.([1-9]\d*)$/.exec(msg.release);
-        if (!alpha || Number(alpha[1]) < 3 || msg.schema !== 1)
+        if (!alpha || Number(alpha[1]) < 4 || msg.schema !== 2)
           throw new ProtocolError(
-            `Incompatible Simple Sync daemon (release ${msg.release ?? "unknown"}, schema ${msg.schema ?? "unknown"}). Update and restart Simple Sync. Expected 0.0.1-alpha.3 or later in this alpha series with schema 1.`,
+            `Incompatible Simple Sync daemon (release ${msg.release ?? "unknown"}, schema ${msg.schema ?? "unknown"}). Update and restart Simple Sync. Expected 0.0.1-alpha.4 or later in this alpha series with schema 2.`,
           );
         if (!("result" in msg))
           throw new ProtocolError("Malformed Simple Sync response");
@@ -212,10 +219,16 @@ export class SimpleSync {
     return first(this.request<FolderInfo[]>({ op: "list" }));
   }
 
-  /** Register or reuse a local root. Closing the client preserves registration. */
-  async openFolder(path: string) {
+  /** Temporary opens retain the index but only subscriptions keep it live. */
+  async openFolder(
+    path: string,
+    { persistent = true }: { persistent?: boolean } = {},
+  ) {
     const info = await first(
-      this.request<FolderInfo>({ op: "add", path: resolve(path) }),
+      this.request<FolderInfo>({
+        op: persistent ? "add" : "openTemporary",
+        path: resolve(path),
+      }),
     );
     return this.folder(info.id);
   }
@@ -264,20 +277,28 @@ export class Folder {
     let backoff = 100;
     while (!signal.aborted) {
       try {
-        if (cursor === undefined) {
-          const snapshot = await this.snapshot(signal);
-          cursor = snapshot.folder.sequence;
-          yield { type: "snapshot", ...snapshot };
-          if (signal.aborted) return;
-        }
-        for await (const msg of this.request<Replay | Status>(
-          { op: "watch", folder: this.id, after: cursor },
+        for await (const msg of this.request<
+          Replay | Status | ({ type: "snapshot" } & Snapshot)
+        >(
+          {
+            op: "watch",
+            folder: this.id,
+            after: cursor,
+            snapshot: cursor === undefined,
+          },
           signal,
         )) {
           if (signal.aborted) return;
           backoff = 100;
           if (msg.folder.id !== this.id)
             throw new ProtocolError("Unexpected Folder ID");
+          if (msg.type === "snapshot") {
+            cursor = msg.folder.sequence;
+            yield msg;
+            continue;
+          }
+          if (cursor === undefined)
+            throw new ProtocolError("Missing initial snapshot");
           if (msg.type === "resyncRequired") {
             cursor = undefined;
             break;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdir, mkdtemp, writeFile, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,7 +55,7 @@ test(
       pid,
       observers: 1,
       version: 1,
-      schema: 1,
+      schema: 2,
       release: (await client.status()).release,
     });
     assert.equal((await stat(join(stateDir, "ss.sock"))).mode & 0o777, 0o600);
@@ -73,7 +73,7 @@ test(
     const abort = new AbortController();
     const other = b.subscribe({ after: view.sequence, signal: abort.signal });
     assert.equal((await other.next()).value.type, "status");
-    // Commit before the first subscriber has opened its stream.
+    // Commit while the first subscriber is paused at its snapshot.
     await rename(join(path, "draft.md"), join(path, "final.md"));
     const batch = (await other.next()).value;
     assert.equal((await stream.next()).value.type, "status");
@@ -206,8 +206,8 @@ test("rejects old releases, unversioned daemons and incompatible schemas before 
   const responses = [
     {},
     { release: "0.0.1-alpha.2", schema: 1 },
-    { release: "0.0.1-alpha.3", schema: 2 },
-    { release: "0.0.1-alpha.10", schema: 1 },
+    { release: "0.0.1-alpha.4", schema: 1 },
+    { release: "0.0.1-alpha.10", schema: 2 },
   ];
   const server = createServer((socket) =>
     socket.once("data", () => {
@@ -229,3 +229,117 @@ test("rejects old releases, unversioned daemons and incompatible schemas before 
   const client = await SimpleSync.connect({ stateDir: dir });
   client.close();
 });
+
+async function waitForObservers(client, count) {
+  for (let i = 0; i < 60; i++) {
+    if ((await client.status()).observers === count) return;
+    await sleep(100);
+  }
+  assert.equal((await client.status()).observers, count);
+}
+
+test(
+  "temporary streams share one observer, retain identity and catch up after dormancy",
+  options,
+  async (t) => {
+    const { client, path, start, pid } = await setup(t);
+    const second = await start();
+    t.after(() => second.close());
+    await writeFile(join(path, "note.md"), "original");
+    const f = await client.openFolder(path, { persistent: false });
+    assert.equal((await client.status()).observers, 0);
+    const a = f.subscribe();
+    const snapshot = (await a.next()).value;
+    assert.equal(snapshot.type, "snapshot");
+    assert.equal((await client.status()).observers, 1);
+    const other = await second.openFolder(path, { persistent: false });
+    assert.equal(other.id, f.id);
+    const b = other.subscribe();
+    await b.next();
+    await a.return();
+    await sleep(1500);
+    assert.equal((await client.status()).observers, 1);
+    second.close();
+    await waitForObservers(client, 0);
+    await writeFile(join(path, "note.md"), "edited");
+    await sleep(500);
+    assert.equal(
+      (await f.snapshot()).folder.sequence,
+      snapshot.folder.sequence,
+    );
+    process.kill(pid, "SIGKILL");
+    await sleep(150);
+    const restarted = await start();
+    t.after(() => restarted.close());
+    assert.equal((await restarted.status()).observers, 0);
+    const restored = restarted.folder(f.id);
+    const stream = restored.subscribe();
+    const fresh = (await stream.next()).value;
+    assert.equal(fresh.nodes[0].id, snapshot.nodes[0].id);
+    assert.equal(fresh.nodes[0].size, 6);
+    await stream.return();
+    await waitForObservers(restarted, 0);
+    await restored.scan();
+    assert.equal((await restarted.status()).observers, 0);
+  },
+);
+
+test("persistent registration wins in either order", options, async (t) => {
+  const { client, path } = await setup(t);
+  const f = await client.openFolder(path, { persistent: false });
+  const stream = f.subscribe();
+  await stream.next();
+  assert.equal((await client.openFolder(path)).id, f.id);
+  await stream.return();
+  await client.openFolder(path, { persistent: false });
+  await sleep(1500);
+  assert.equal((await client.status()).observers, 1);
+  assert.equal((await client.listFolders())[0].persistent, true);
+});
+
+test(
+  "a crashed process releases its stream and later replay includes dormant edits",
+  options,
+  async (t) => {
+    const { client, path, stateDir } = await setup(t);
+    const f = await client.openFolder(path, { persistent: false });
+    const child = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+   import {SimpleSync} from "./dist/index.js";
+   const c=await SimpleSync.connect({stateDir:process.argv[1]});
+   for await (const update of c.folder(process.argv[2]).subscribe()) console.log(update.type);
+ `,
+        stateDir,
+        f.id,
+      ],
+      { cwd: new URL("../", import.meta.url) },
+    );
+    t.after(() => {
+      if (!child.killed) child.kill();
+    });
+    await new Promise((resolve, reject) => {
+      child.stdout.once("data", resolve);
+      child.once("error", reject);
+      child.once("exit", () =>
+        reject(new Error("subscriber exited before its snapshot")),
+      );
+    });
+    assert.equal((await client.status()).observers, 1);
+    child.kill("SIGKILL");
+    await waitForObservers(client, 0);
+    await writeFile(join(path, "dormant.md"), "offline");
+    const abort = new AbortController();
+    const stream = f.subscribe({ after: 0, signal: abort.signal });
+    assert.equal((await stream.next()).value.type, "status");
+    assert.equal(
+      (await stream.next()).value.changes[0].node.name,
+      "dormant.md",
+    );
+    abort.abort();
+    await waitForObservers(client, 0);
+  },
+);

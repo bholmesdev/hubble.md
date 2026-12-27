@@ -191,9 +191,33 @@ fn failed_event_insert_rolls_back_nodes_and_sequence() -> Result<()> {
 fn newer_index_is_left_untouched() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = rusqlite::Connection::open(dir.path().join("index.sqlite"))?;
-    db.pragma_update(None, "user_version", 2)?;
+    db.pragma_update(None, "user_version", 3)?;
     assert!(Store::open(dir.path()).is_err());
     let tables: i64 = db.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
     assert_eq!(tables, 0);
+    Ok(())
+}
+
+#[test]
+fn legacy_registrations_keep_their_id_and_background_observation() -> Result<()> {
+    for version in [0, 1] {
+        let d = tempfile::tempdir()?;
+        let db = rusqlite::Connection::open(d.path().join("index.sqlite"))?;
+        db.execute_batch(
+            "CREATE TABLE folders(
+            id TEXT PRIMARY KEY, path TEXT UNIQUE NOT NULL, root_key TEXT UNIQUE NOT NULL,
+            status TEXT NOT NULL, seq INTEGER NOT NULL, generation INTEGER NOT NULL);
+            INSERT INTO folders VALUES('existing','/notes','key','available',42,5);",
+        )?;
+        db.pragma_update(None, "user_version", version)?;
+        let store = Store::open(d.path())?;
+        let folder = store.lookup("existing")?;
+        assert!(folder.persistent);
+        assert_eq!(folder.sequence, 42);
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+            2
+        );
+    }
     Ok(())
 }

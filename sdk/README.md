@@ -4,7 +4,7 @@ A TypeScript client for Simple Sync's local Unix socket. It runs in Node 22+ or 
 
 ## Install from a checkout
 
-From the Simple Sync repository, run `cargo build --release --locked`, then `cd sdk && npm ci && npm pack`. In the consuming app, run `npm install /absolute/path/to/simple-sync-client-0.0.1-alpha.3.tgz` (or use the app's package manager). This package is unpublished.
+From the Simple Sync repository, run `cargo build --release --locked`, then `cd sdk && npm ci && npm pack`. In the consuming app, run `npm install /absolute/path/to/simple-sync-client-0.0.1-alpha.4.tgz` (or use the app's package manager). This package is unpublished.
 
 Start `simple-sync daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
 
@@ -38,7 +38,9 @@ try {
 
 ## Lifecycle
 
-- Share one client across windows. Use `client.listFolders()` and `client.folder(id)` to attach to a known registration. `openFolder(path)` registers the root persistently and requests a scan. The daemon observes all registered Folders, including those with no subscribers.
+- Share one client across windows. Use `client.listFolders()` and `client.folder(id)` to attach to a known registration. `openFolder(path)` registers the root persistently and requests a scan. Use `openFolder(path, { persistent: false })` for temporary observation. This prepares a cache without starting a worker. The first read from `subscribe()` starts observation and reconciles changes before delivering a snapshot or replay. Calling `snapshot()` alone reads the cached state, which can be stale or initially empty.
+- Stop the stream by breaking the loop, aborting its signal or closing the client. The last disconnect stops a temporary observer after the socket closes and pending scans finish. Idle temporary streams check for disconnects every second. The daemon retains the Folder ID, index and replay history across restarts.
+- `listFolders()` includes dormant caches. Its `persistent` flag distinguishes background observation from temporary observation. A default open or CLI `add` promotes a cache. Temporary opens never downgrade existing registrations, including those created before alpha.4. Use `forget` only to discard the cache and its history.
 - Pass an AbortSignal per subscription. Call `stop.abort()` when closing a workspace. Calling `client.close()` cancels this client's streams without stopping the daemon or removing registrations.
 - A new subscription yields a snapshot by default. Replace the entire local view on every snapshot. For an existing view, `subscribe({ after: savedSequence })` skips the initial snapshot. An expired cursor triggers automatic snapshot replacement.
 - Process each batch atomically. Save `batch.sequence` after applying it. The Folder's advertised head may be ahead of the current batch. The iterator advances when you ask for the next item. Status messages can repeat after a reconnect.

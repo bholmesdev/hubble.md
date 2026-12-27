@@ -1,6 +1,6 @@
 # Simple Sync
 
-Observe local folders from a terminal or an application. The Rust CLI keeps a SQLite index outside the working tree and emits replayable JSON batches for changes it observes. The shared daemon runs one observer per registered Folder for multiple CLI and [TypeScript SDK](sdk/README.md) clients. This release covers **local observation only**. Vaults, encryption and network transfer are outside this milestone.
+Observe local folders from a terminal or an application. The Rust CLI keeps a SQLite index outside the working tree and emits replayable JSON batches for changes it observes. The shared daemon runs one observer per active Folder for multiple CLI and [TypeScript SDK](sdk/README.md) clients. This release covers **local observation only**. Vaults, encryption and network transfer are outside this milestone.
 
 For Node or Electron apps, [build the batteries-included npm package](npm/README.md) to start a daemon on demand. The [standalone SDK](sdk/README.md) is also available for apps that manage the executable themselves.
 
@@ -31,7 +31,7 @@ The rename preserves the node ID. The last command prints status and follows new
 
 ## Share observers between apps
 
-Run `simple-sync daemon` in a dedicated terminal. Use the same state directory across terminals. Run `simple-sync daemon-status` to check its PID, protocol version and observer count. The daemon restores registrations at startup and new commands automatically connect. Use Ctrl-C in its terminal to stop it. An app may also launch the binary in the background as described in the [SDK guide](sdk/README.md). For a detached daemon use SIGTERM with the PID from daemon-status. A new instance replaces a leftover socket after acquiring the process lock.
+Run `simple-sync daemon` in a dedicated terminal. Use the same state directory across terminals. Run `simple-sync daemon-status` to check its PID, protocol version and observer count. The daemon restarts persistent observers at startup. Temporary SDK subscriptions share an observer until the last disconnect. Dormant folders keep their SQLite index and replay history. The next subscription rescans the folder. CLI `add` and older registrations are persistent. Use Ctrl-C in its terminal to stop it. An app may also launch the binary in the background as described in the [SDK guide](sdk/README.md). For a detached daemon use SIGTERM with the PID from daemon-status. A new instance replaces a leftover socket after acquiring the process lock.
 
 The state directory must be owned by the current user and private (0700). The socket is local to this Unix account. Any process with access to it can use the entire API, including forgetting a registration. Do not expose it to untrusted web content.
 

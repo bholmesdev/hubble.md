@@ -28,10 +28,15 @@ struct Request {
     command: Command,
 }
 
+struct Observer {
+    worker: Arc<Worker>,
+    persistent: bool,
+}
+
 pub struct Service {
     state: PathBuf,
     interval: u64,
-    workers: Mutex<HashMap<String, Arc<Worker>>>,
+    workers: Mutex<HashMap<String, Observer>>,
 }
 
 impl Service {
@@ -42,14 +47,43 @@ impl Service {
             workers: Mutex::default(),
         }
     }
-    fn ensure_worker(&self, db: &Store, id: &str) -> Result<Arc<Worker>> {
+    // Each in-flight scan or watch holds one reference. Acquire and retire
+    // under the same lock so a simultaneous subscriber cannot lose its worker.
+    fn with_worker<T>(
+        &self,
+        db: &Store,
+        id: &str,
+        run: impl FnOnce(&Worker) -> Result<T>,
+    ) -> Result<T> {
+        let worker = {
+            let mut workers = self.workers.lock().unwrap();
+            let folder = db.lookup(id)?;
+            let persistent = folder.persistent;
+            if let Some(slot) = workers.get_mut(id) {
+                slot.persistent |= persistent;
+                slot.worker.clone()
+            } else {
+                let worker = Arc::new(Worker::spawn(&self.state, folder, self.interval)?);
+                workers.insert(
+                    id.to_owned(),
+                    Observer {
+                        worker: worker.clone(),
+                        persistent,
+                    },
+                );
+                worker
+            }
+        };
+        let result = run(&worker);
         let mut workers = self.workers.lock().unwrap();
-        if let Some(w) = workers.get(id) {
-            return Ok(w.clone());
+        drop(worker);
+        if workers
+            .get(id)
+            .is_some_and(|slot| !slot.persistent && Arc::strong_count(&slot.worker) == 1)
+        {
+            workers.remove(id);
         }
-        let w = Arc::new(Worker::spawn(&self.state, db.lookup(id)?, self.interval)?);
-        workers.insert(id.to_owned(), w.clone());
-        Ok(w)
+        result
     }
 
     fn request(&self, command: Command, stream: &mut UnixStream) -> Result<()> {
@@ -62,18 +96,20 @@ impl Service {
             Command::Add { path } => {
                 ensure!(path.is_absolute(), "absolute path required");
                 let folder = db.register(&path)?;
-                let w = self.ensure_worker(&db, &folder.id)?;
-                json!(w.scan(false)?)
+                json!(self.with_worker(&db, &folder.id, |w| w.scan(false))?)
+            }
+            Command::OpenTemporary { path } => {
+                ensure!(path.is_absolute(), "absolute path required");
+                json!(db.open_folder(&path, false)?)
             }
             Command::List => json!(db.list()?),
             Command::Snapshot { folder } => db.snapshot(&db.lookup(&folder)?.id)?,
             Command::Events { folder, after } => db.events(&db.lookup(&folder)?.id, after)?,
             Command::Scan { ref folder } | Command::Resume { ref folder } => {
                 let f = db.lookup(folder)?;
-                json!(
-                    self.ensure_worker(&db, &f.id)?
-                        .scan(matches!(command, Command::Resume { .. }))?
-                )
+                json!(self.with_worker(&db, &f.id, |w| {
+                    w.scan(matches!(command, Command::Resume { .. }))
+                })?)
             }
             Command::Forget { folder } => {
                 let f = db.lookup(&folder)?;
@@ -82,9 +118,14 @@ impl Service {
                 workers.remove(&f.id);
                 json!({"forgotten":f.id})
             }
-            Command::Watch { folder, after, .. } => {
+            Command::Watch {
+                folder,
+                after,
+                snapshot,
+                ..
+            } => {
                 let f = db.lookup(&folder)?;
-                return self.subscribe(&db, f, after, false, |message| match message {
+                return self.subscribe(&db, f, after, false, snapshot, |message| match message {
                     Some(value) => send(stream, &value),
                     None => Ok(stream.write_all(b"\n")?),
                 });
@@ -99,6 +140,7 @@ impl Service {
         f: Folder,
         after: Option<i64>,
         initial_scan: bool,
+        snapshot: bool,
         mut emit: impl FnMut(Option<Value>) -> Result<()>,
     ) -> Result<()> {
         let mut cursor = after.unwrap_or(f.sequence);
@@ -106,40 +148,50 @@ impl Service {
         let mut status = String::new();
         // Subscribe before reading the watermark. A concurrent commit is
         // either visible to this query or will cause a later wake-up.
-        let worker = self.ensure_worker(db, &f.id)?;
-        let changed = worker.subscribe();
-        if initial_scan {
-            let _ = worker.scan(false);
-        }
-        drop(worker);
-        loop {
-            let current = db.lookup(&f.id)?;
-            let idle = status == current.status && current.sequence == cursor;
-            if status != current.status {
-                emit(Some(json!({"type":"status","folder":current})))?;
-                status = current.status;
+        self.with_worker(db, &f.id, |worker| {
+            let changed = worker.subscribe();
+            // Changes while the cache was idle must be visible before the first
+            // snapshot or replay. A failed scan retains the last good index.
+            if initial_scan || !f.persistent {
+                let _ = worker.scan(false);
             }
-            if current.sequence > cursor {
-                let message = db.events(&f.id, cursor)?;
-                let reset = message["type"] == "resyncRequired";
-                cursor = message["folder"]["sequence"]
+            if snapshot {
+                let mut value = db.snapshot(&f.id)?;
+                cursor = value["folder"]["sequence"]
                     .as_i64()
                     .context("missing sequence")?;
-                emit(Some(message))?;
-                if reset {
-                    return Ok(());
+                value["type"] = json!("snapshot");
+                emit(Some(value))?;
+            }
+            loop {
+                let current = db.lookup(&f.id)?;
+                let idle = status == current.status && current.sequence == cursor;
+                if status != current.status {
+                    emit(Some(json!({"type":"status","folder":current})))?;
+                    status = current.status;
+                }
+                if current.sequence > cursor {
+                    let message = db.events(&f.id, cursor)?;
+                    let reset = message["type"] == "resyncRequired";
+                    cursor = message["folder"]["sequence"]
+                        .as_i64()
+                        .context("missing sequence")?;
+                    emit(Some(message))?;
+                    if reset {
+                        return Ok(());
+                    }
+                }
+                // Send a heartbeat even when no-op scans wake the subscriber
+                // more often than this timeout. Disconnected readers are reaped.
+                if idle {
+                    emit(None)?;
+                }
+                match changed.recv_timeout(Duration::from_secs(if f.persistent { 5 } else { 1 })) {
+                    Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => bail!("Folder no longer observed"),
                 }
             }
-            // Send a heartbeat even when no-op scans wake the subscriber
-            // more often than this timeout. Disconnected readers are reaped.
-            if idle {
-                emit(None)?;
-            }
-            match changed.recv_timeout(Duration::from_secs(5)) {
-                Ok(()) | Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => bail!("Folder no longer observed"),
-            }
-        }
+        })
     }
 }
 
@@ -205,9 +257,11 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
     }
     let db = Store::open(&state)?;
     let service = Arc::new(Service::new(state, interval));
-    for folder in db.list()? {
-        let worker = service.ensure_worker(&db, &folder.id)?;
-        worker.wake();
+    for folder in db.list()?.into_iter().filter(|f| f.persistent) {
+        service.with_worker(&db, &folder.id, |worker| {
+            worker.wake();
+            Ok(())
+        })?;
     }
     let listener = UnixListener::bind(&socket)?;
     fs::set_permissions(&socket, Permissions::from_mode(0o600))?;

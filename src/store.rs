@@ -12,13 +12,14 @@ use std::{
 };
 use uuid::Uuid;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 const RETAIN: i64 = 128;
 #[derive(Clone, Serialize)]
 pub struct Folder {
     pub id: String,
     pub path: PathBuf,
     pub status: String,
+    pub persistent: bool,
     pub sequence: i64,
     #[serde(skip)]
     root: String,
@@ -38,8 +39,9 @@ pub struct Store {
 }
 
 fn folders(db: &Connection) -> Result<Vec<Folder>> {
-    let mut stmt =
-        db.prepare("SELECT id,path,status,seq,root_key,generation FROM folders ORDER BY path")?;
+    let mut stmt = db.prepare(
+        "SELECT id,path,status,seq,root_key,generation,persistent FROM folders ORDER BY path",
+    )?;
     Ok(stmt
         .query_map([], |r| {
             Ok(Folder {
@@ -49,6 +51,7 @@ fn folders(db: &Connection) -> Result<Vec<Folder>> {
                 sequence: r.get(3)?,
                 root: r.get(4)?,
                 generation: r.get(5)?,
+                persistent: r.get(6)?,
             })
         })?
         .collect::<Result<_, _>>()?)
@@ -79,12 +82,12 @@ impl Store {
             .mode(0o700)
             .create(path)?;
         let state = path.canonicalize()?;
-        let db = Connection::open(state.join("index.sqlite"))?;
+        let mut db = Connection::open(state.join("index.sqlite"))?;
         db.busy_timeout(Duration::from_secs(5))?;
         // Alpha 1 and 2 used this schema without setting SQLite's user_version.
         let schema: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
         ensure!(
-            schema == 0 || schema == SCHEMA_VERSION,
+            (0..=SCHEMA_VERSION).contains(&schema),
             "unsupported Simple Sync index schema {schema}; expected {SCHEMA_VERSION}"
         );
         db.execute_batch(
@@ -101,8 +104,15 @@ impl Store {
             folder TEXT REFERENCES folders(id) ON DELETE CASCADE, seq INTEGER, data TEXT NOT NULL,
             PRIMARY KEY(folder,seq));",
         )?;
-        if schema == 0 {
-            db.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        if schema < SCHEMA_VERSION {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+            if version < SCHEMA_VERSION {
+                // Earlier registrations never distinguished CLI and SDK owners.
+                tx.execute_batch("ALTER TABLE folders ADD COLUMN persistent INTEGER NOT NULL DEFAULT 1 CHECK(persistent IN (0,1))")?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            tx.commit()?;
         }
         Ok(Self { db, state })
     }
@@ -134,6 +144,10 @@ impl Store {
             .context("unknown Folder; use 'add' first")
     }
     pub fn register(&self, path: &Path) -> Result<Folder> {
+        self.open_folder(path, true)
+    }
+
+    pub fn open_folder(&self, path: &Path, persistent: bool) -> Result<Folder> {
         let p = path.canonicalize()?;
         ensure!(
             !self.state.starts_with(&p) && !p.starts_with(&self.state),
@@ -142,8 +156,9 @@ impl Store {
         let key = scan::root_key(&p)?;
         let id = Uuid::new_v4().to_string();
         self.db.execute(
-            "INSERT OR IGNORE INTO folders(id,path,root_key) VALUES(?,?,?)",
-            params![id, p.to_str().context("expected UTF-8 path")?, key],
+            "INSERT OR IGNORE INTO folders(id,path,root_key,persistent) VALUES(?,?,?,?)
+             ON CONFLICT(path) DO UPDATE SET persistent=1 WHERE excluded.persistent=1 AND folders.persistent=0",
+            params![id, p.to_str().context("expected UTF-8 path")?, key, persistent],
         )?;
         let f = self
             .list()?

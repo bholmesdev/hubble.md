@@ -42,3 +42,7 @@ No file was deleted. A later scan repairs the current view after the moves stop.
 A completed scan is weaker than the atomic snapshot assumed by Identity. These checks cover two separate models. They do not establish identity continuity across torn scans. Treat disappearance in the observed index as a candidate deletion when designing the next stage. The evidence required to retire an ID or publish a deletion remains an open policy decision.
 
 The model assumes each read and the root check at commit are atomic steps. It does not cover OS races between that check and SQLite commit, native key reuse, partial file reads, daemon restart, subscriber delivery or Vault operations.
+
+## Observer lifetime
+
+[Lifetime.tla](Lifetime.tla) models two subscribers sharing one cached Folder. A disconnected stream can remain attached until a heartbeat detects the loss. Under fair cleanup, a temporary Folder with no more subscribers eventually has zero workers. A persistent open pins the worker across restarts. Disconnects, cleanup and restart leave the cached revision intact. The model abstracts away scan duration, one-shot requests, explicit forget and transport timing.

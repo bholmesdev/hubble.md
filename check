@@ -42,7 +42,7 @@ if [ "$#" -eq 0 ] || [ "$1" = "--traces" ]; then
   counterexample MovesOnly 'Invariant NeverEmpty is violated'
   counterexample NoSweep 'Temporal property Convergence was violated'
 fi
-for model in Identity Observation Publication Registry Subscriptions; do
+for model in Identity Observation Publication Registry Subscriptions Lifetime; do
   echo "Checking $model"
   tlc "$@" "$model"
 done

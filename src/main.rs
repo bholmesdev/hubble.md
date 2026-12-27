@@ -35,6 +35,9 @@ enum Command {
     DaemonStatus,
     /// Register an existing directory and scan it
     Add { path: PathBuf },
+    // A distinct IPC operation keeps older daemons from persisting temporary opens.
+    #[command(skip)]
+    OpenTemporary { path: PathBuf },
     /// Show registered Folders and last observed status
     List,
     /// Reconcile once. FOLDER accepts a registered path or ID
@@ -53,6 +56,9 @@ enum Command {
         /// Replay changes after this sequence before following
         #[arg(long)]
         after: Option<i64>,
+        #[arg(skip)]
+        #[serde(default)]
+        snapshot: bool,
         /// Standalone scan interval in seconds. A running daemon uses its own interval
         #[arg(long,default_value_t=60,value_parser=clap::value_parser!(u64).range(1..=86400))]
         #[serde(default)]
@@ -124,7 +130,9 @@ fn main() -> Result<()> {
     );
     let mut store = Store::open(&state)?;
     match command {
-        Command::Daemon { .. } | Command::DaemonStatus => unreachable!(),
+        Command::Daemon { .. } | Command::DaemonStatus | Command::OpenTemporary { .. } => {
+            unreachable!()
+        }
         Command::List => print_json(store.list()?),
         Command::Add { path } => {
             let f = store.register(&path)?;
@@ -140,13 +148,20 @@ fn main() -> Result<()> {
             folder,
             after,
             interval,
+            snapshot,
         } => {
             let f = store.lookup(&folder)?;
-            daemon::Service::new(state, interval).subscribe(&store, f, after, true, |msg| match msg
-            {
-                Some(value) => print_json(value),
-                None => Ok(()),
-            })
+            daemon::Service::new(state, interval).subscribe(
+                &store,
+                f,
+                after,
+                true,
+                snapshot,
+                |msg| match msg {
+                    Some(value) => print_json(value),
+                    None => Ok(()),
+                },
+            )
         }
         Command::Forget { folder } => {
             let f = store.lookup(&folder)?;

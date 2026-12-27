@@ -6,7 +6,7 @@ Observe local folders from Node 22+ or the Electron main process. The package in
 import { SimpleSync } from "simple-sync";
 
 const client = await SimpleSync.connect();
-const folder = await client.openFolder("/Users/me/Notes");
+const folder = await client.openFolder("/Users/me/Notes", { persistent: false });
 const stop = new AbortController();
 
 try {
@@ -17,6 +17,8 @@ try {
   client.close();
 }
 ```
+
+The example keeps the SQLite cache after the last subscriber leaves and stops background observation. Omit the option to register a persistent Folder. Existing persistent registrations take precedence.
 
 Call `stop.abort()` when the workspace closes. A subscription yields a snapshot, then batches and status updates. Keep one client per app and close it when all workspaces are done. Apply editor-specific filters in the consuming app.
 
@@ -42,7 +44,7 @@ node --test npm/pack.test.mjs
 The local archive is self-contained and specific to the build host. For example, on Apple Silicon run this in the consuming app
 
 ```sh
-pnpm add --offline /path/to/simple-sync/target/npm/local/darwin-arm64/simple-sync-0.0.1-alpha.3.tgz
+pnpm add --offline /path/to/simple-sync/target/npm/local/darwin-arm64/simple-sync-0.0.1-alpha.4.tgz
 ```
 
 For registry distribution, each host also produces a platform package and an identical portable JS package under `target/npm/registry/`. Build on every supported host and distribute the four `@simple-sync/<platform>-<arch>` packages before the main package. The main package pins them as optional dependencies. Keep optional dependencies enabled for automatic startup. No install script or runtime download is required. The build does not publish anything.
@@ -64,4 +66,4 @@ The SDK reads the package manifest in `app.asar` and launches the corresponding 
 
 For Hubble, install both macOS Rust targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then run `node npm/pack.mjs --universal-mac`. The private archive in `target/npm/local/darwin-universal` includes both daemon architectures. The JS client can still connect to an existing daemon on other systems.
 
-The SDK checks protocol 1, index schema 1 and daemon release 0.0.1-alpha.3 or newer within the 0.0.1 alpha series on every successful response. Stop older daemons before starting a new client. The daemon recognizes the original unversioned index and refuses newer schemas.
+The SDK checks protocol 1, index schema 2 and daemon release 0.0.1-alpha.4 or newer within the 0.0.1 alpha series on every successful response. Stop older daemons before starting a new client. The daemon recognizes the original unversioned index and refuses newer schemas.

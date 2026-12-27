@@ -16,7 +16,7 @@ export async function observeWorkspace(
     invalidate(paths: string[]): void;
   },
 ) {
-  const folder = await client.openFolder(root);
+  const folder = await client.openFolder(root, { persistent: false });
   let view: FolderView | undefined;
   for await (const update of folder.subscribe({ signal })) {
     switch (update.type) {

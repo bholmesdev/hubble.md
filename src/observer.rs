@@ -36,6 +36,7 @@ impl Listeners {
 }
 
 pub struct Worker {
+    thread: Option<std::thread::JoinHandle<()>>,
     queue: SyncSender<Work>,
     listeners: Listeners,
 }
@@ -47,7 +48,7 @@ impl Worker {
         let listeners = Listeners::default();
         let notify = listeners.clone();
         let sender = queue.clone();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name(format!("folder-{}", folder.id))
             .spawn(move || {
                 let mut watcher = None;
@@ -92,7 +93,11 @@ impl Worker {
                 }
                 notify.wake();
             })?;
-        Ok(Self { queue, listeners })
+        Ok(Self {
+            queue,
+            listeners,
+            thread: Some(thread),
+        })
     }
 
     pub fn wake(&self) {
@@ -117,6 +122,10 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         let _ = self.queue.send(Work::Stop);
+        // Do not let a replacement worker race the previous worker's last scan.
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
