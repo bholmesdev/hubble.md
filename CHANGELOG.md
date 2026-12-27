@@ -10,6 +10,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 ### Added
 
 - On macOS and Linux, Hubble shares file watching with Hubble Sync and stops watching when the last listener leaves. The new `hubble` CLI lets you follow changes from a terminal. [#402](https://github.com/bholmesdev/hubble.md/pull/402)
+- On Windows x64, Hubble shares file watching with Hubble Sync for local NTFS folders. [#407](https://github.com/bholmesdev/hubble.md/pull/407)
 
 ### Changed
 
