@@ -1,7 +1,7 @@
 use serde_json::Value;
 use std::{
     fs,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     process::{Command, Stdio},
     sync::mpsc,
     time::Duration,
@@ -54,4 +54,52 @@ fn watch_emits_a_rename_and_replays_it() {
         message,
         serde_json::from_slice::<Value>(&replay.stdout).unwrap()
     );
+}
+
+#[test]
+fn daemon_listens_and_reports_status() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path().join("state");
+    let bin = env!("CARGO_BIN_EXE_hubble-sync");
+    let mut child = Command::new(bin)
+        .arg("--state")
+        .arg(&state)
+        .arg("daemon")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let endpoint = state.join(if cfg!(windows) { "ss.pipe" } else { "ss.sock" });
+    let started = std::time::Instant::now();
+    loop {
+        if endpoint.exists() {
+            break;
+        }
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut err = String::new();
+            if let Some(mut stderr) = child.stderr.take() {
+                let _ = stderr.read_to_string(&mut err);
+            }
+            panic!("daemon exited {status}: {err}");
+        }
+        if started.elapsed() > Duration::from_secs(8) {
+            let _ = child.kill();
+            panic!("daemon did not publish {}", endpoint.display());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let status = Command::new(bin)
+        .arg("--state")
+        .arg(&state)
+        .arg("daemon-status")
+        .output()
+        .unwrap();
+    let _ = child.kill();
+    child.wait().unwrap();
+    assert!(
+        status.status.success(),
+        "{}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+    let value: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(value["version"], 1);
 }

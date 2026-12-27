@@ -209,8 +209,8 @@ test("a whole tree changes atomically, even if children arrive before parents", 
       { type: "renamed", node: { ...dir, name: "drafts" } },
     ],
   });
-  assert.equal(change.previousPath, "/root/notes/old.md");
-  assert.equal(change.path, "/root/drafts/new.md");
+  assert.equal(change.previousPath, join("/root", "notes", "old.md"));
+  assert.equal(change.path, join("/root", "drafts", "new.md"));
   assert.throws(() => view.apply({ sequence: 4, changes: [] }), /Refresh/);
 });
 

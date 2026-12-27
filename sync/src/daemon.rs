@@ -420,25 +420,28 @@ mod win {
     };
     use windows_sys::Win32::{
         Foundation::{
-            CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
-            HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+            CloseHandle, LocalFree, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
+            GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
         },
         Security::{
             Authorization::{
                 ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
                 ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW,
-                SE_FILE_OBJECT,
+                SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, SET_ACCESS,
+                SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_W,
             },
-            DACL_SECURITY_INFORMATION, GetTokenInformation, OWNER_SECURITY_INFORMATION,
-            PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+            GetTokenInformation, TokenUser, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
+            PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+            TOKEN_QUERY, TOKEN_USER,
         },
         Storage::FileSystem::{
-            CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+            CreateFileW, FILE_ALL_ACCESS, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING,
+            PIPE_ACCESS_DUPLEX,
         },
         System::{
             Pipes::{
-                ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-                PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
+                ConnectNamedPipe, CreateNamedPipeW, WaitNamedPipeW, PIPE_READMODE_BYTE,
+                PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
             },
             Threading::{GetCurrentProcess, OpenProcessToken},
         },
@@ -454,7 +457,7 @@ mod win {
         encoded
     }
 
-    fn user_sid() -> Result<String> {
+    fn user() -> Result<(Vec<u8>, String)> {
         unsafe {
             let mut token = ptr::null_mut();
             ensure!(
@@ -473,22 +476,36 @@ mod win {
             );
             CloseHandle(token);
             ensure!(ok != 0, "could not read the current user SID");
-            let user = &*(buffer.as_ptr() as *const TOKEN_USER);
-            let mut sid = ptr::null_mut();
-            ensure!(
-                ConvertSidToStringSidW(user.User.Sid, &mut sid) != 0,
-                "could not format the current user SID"
-            );
-            let mut len = 0;
-            while *sid.add(len) != 0 {
+            let sid = (*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid;
+            Ok((buffer, sid_string(sid)?))
+        }
+    }
+
+    fn user_sid() -> Result<String> {
+        Ok(user()?.1)
+    }
+
+    fn last_error(op: &str) -> anyhow::Error {
+        anyhow::anyhow!("{op}: {}", std::io::Error::last_os_error())
+    }
+
+    fn sid_string(sid: windows_sys::Win32::Security::PSID) -> Result<String> {
+        let mut text = ptr::null_mut();
+        ensure!(
+            unsafe { ConvertSidToStringSidW(sid, &mut text) } != 0,
+            "could not format a Windows SID"
+        );
+        let mut len = 0;
+        unsafe {
+            while *text.add(len) != 0 {
                 len += 1;
             }
-            let text = OsString::from_wide(std::slice::from_raw_parts(sid, len))
-                .into_string()
-                .map_err(|_| anyhow::anyhow!("expected Unicode SID"))?;
-            LocalFree(sid as _);
-            Ok(text)
         }
+        let value = OsString::from_wide(unsafe { std::slice::from_raw_parts(text, len) })
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("expected Unicode SID"))?;
+        unsafe { LocalFree(text as _) };
+        Ok(value)
     }
 
     fn descriptor(sddl: &str) -> Result<PSECURITY_DESCRIPTOR> {
@@ -502,24 +519,55 @@ mod win {
                 ptr::null_mut(),
             )
         };
-        ensure!(ok != 0, "could not build a private Windows ACL");
+        if ok == 0 {
+            return Err(last_error("could not build a private Windows ACL"));
+        }
         Ok(sd)
     }
 
     pub fn restrict(path: &Path) -> Result<()> {
-        let sid = user_sid()?;
-        let sd = descriptor(&format!("D:P(A;OICI;FA;;;{sid})"))?;
-        let name = wide_path(path);
-        let ok = unsafe {
-            windows_sys::Win32::Security::SetFileSecurityW(
-                name.as_ptr(),
+        let (buffer, _) = user()?;
+        let sid = unsafe { (*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid };
+        let access = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: FILE_ALL_ACCESS,
+            grfAccessMode: SET_ACCESS,
+            grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+            Trustee: TRUSTEE_W {
+                pMultipleTrustee: ptr::null_mut(),
+                MultipleTrusteeOperation: 0,
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_USER,
+                ptstrName: sid as _,
+            },
+        };
+        let mut acl = ptr::null_mut();
+        let built = unsafe { SetEntriesInAclW(1, &access, ptr::null(), &mut acl) };
+        if built != 0 {
+            return Err(anyhow::anyhow!(
+                "could not build a private Windows ACL: {}",
+                std::io::Error::from_raw_os_error(built as i32)
+            ));
+        }
+        let mut name = wide_path(path);
+        let status = unsafe {
+            SetNamedSecurityInfoW(
+                name.as_mut_ptr(),
+                SE_FILE_OBJECT,
                 DACL_SECURITY_INFORMATION
                     | windows_sys::Win32::Security::PROTECTED_DACL_SECURITY_INFORMATION,
-                sd,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                acl,
+                ptr::null(),
             )
         };
-        unsafe { LocalFree(sd as _) };
-        ensure!(ok != 0, "could not make the state directory private");
+        unsafe { LocalFree(acl as _) };
+        if status != 0 {
+            return Err(anyhow::anyhow!(
+                "could not make the state directory private: {}",
+                std::io::Error::from_raw_os_error(status as i32)
+            ));
+        }
         Ok(())
     }
 
@@ -540,24 +588,13 @@ mod win {
                 &mut sd,
             )
         };
-        ensure!(status == 0, "could not read state directory access");
-        let mut owner_text = ptr::null_mut();
-        let owner_ok = unsafe { ConvertSidToStringSidW(owner, &mut owner_text) };
-        let owner_sid = if owner_ok != 0 {
-            let mut len = 0;
-            unsafe {
-                while *owner_text.add(len) != 0 {
-                    len += 1;
-                }
-            }
-            let text = OsString::from_wide(unsafe { std::slice::from_raw_parts(owner_text, len) })
-                .into_string()
-                .unwrap_or_default();
-            unsafe { LocalFree(owner_text as _) };
-            text
-        } else {
-            String::new()
-        };
+        if status != 0 {
+            return Err(anyhow::anyhow!(
+                "could not read state directory access: {}",
+                std::io::Error::from_raw_os_error(status as i32)
+            ));
+        }
+        let owner_sid = sid_string(owner).unwrap_or_default();
         let mut sddl = ptr::null_mut();
         let converted = unsafe {
             ConvertSecurityDescriptorToStringSecurityDescriptorW(
@@ -584,12 +621,27 @@ mod win {
             String::new()
         };
         unsafe { LocalFree(sd as _) };
+        // Elevated Windows runners often leave Administrators as the owner.
+        // Privacy still requires a protected DACL that grants only this user.
+        let owned = owner_sid == sid || owner_sid == "S-1-5-32-544";
+        let exclusive = acl.contains(&sid)
+            && ![
+                ";;;WD)",
+                ";;;AU)",
+                ";;;BU)",
+                ";;;SY)",
+                ";;;BA)",
+                ";;;S-1-1-0)",
+                ";;;S-1-5-11)",
+                ";;;S-1-5-18)",
+                ";;;S-1-5-32-544)",
+                ";;;S-1-5-32-545)",
+            ]
+            .iter()
+            .any(|ace| acl.contains(ace));
         ensure!(
-            owner_sid == sid
-                && !acl.contains(";;;WD)")
-                && !acl.contains(";;;AU)")
-                && !acl.contains(";;;BU)"),
-            "daemon requires a private state directory owned by the current user"
+            owned && exclusive,
+            "daemon requires a private state directory owned by the current user (owner {owner_sid}, acl {acl})"
         );
         Ok(())
     }
@@ -634,10 +686,9 @@ mod win {
             )
         };
         unsafe { LocalFree(sd as _) };
-        ensure!(
-            handle != INVALID_HANDLE_VALUE && !handle.is_null(),
-            "could not create the Hubble Sync named pipe"
-        );
+        if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+            return Err(last_error("could not create the Hubble Sync named pipe"));
+        }
         Ok(unsafe { File::from_raw_handle(handle as RawHandle) })
     }
 
