@@ -14,18 +14,18 @@ Trees == {t \in [Paths -> Values] : Consistent(t)}
 Empty == [p \in Paths |-> "absent"]
 Roots == {"original", "missing", "other"}
 
-VARIABLES disk, root, settled, index, paused, dirty, phase, pending, sample
-vars == <<disk, root, settled, index, paused, dirty, phase, pending, sample>>
+VARIABLES disk, root, settled, index, paused, dirty, phase, pending, sample, scope
+vars == <<disk, root, settled, index, paused, dirty, phase, pending, sample, scope>>
 env == <<disk, root, settled>>
-scan == <<phase, pending, sample>>
+scan == <<phase, pending, sample, scope>>
 durable == <<index, paused>>
 
-Idle == phase = "idle" /\ pending = {} /\ sample = Empty
-ResetScan == phase' = "idle" /\ pending' = {} /\ sample' = Empty
+Idle == phase = "idle" /\ pending = {} /\ sample = Empty /\ scope = {}
+ResetScan == phase' = "idle" /\ pending' = {} /\ sample' = Empty /\ scope' = {}
 Init ==
     /\ disk = [p \in Paths |-> IF p = "a" THEN "x0" ELSE "absent"]
     /\ root = "original" /\ settled = FALSE
-    /\ index = disk /\ paused = FALSE /\ dirty = FALSE
+    /\ index = disk /\ paused = FALSE /\ dirty = {}
     /\ Idle
 
 \* Arbitrary changes between reads include an atomic move from b to a.
@@ -34,7 +34,7 @@ Mutate ==
     /\ ~settled
     /\ IF MovesOnly THEN disk' = [a |-> disk["b"], b |-> disk["a"]]
                     ELSE disk' \in Trees \ {disk}
-    /\ dirty' \in {TRUE, dirty}
+    /\ dirty' \in {Paths, dirty}
     /\ UNCHANGED <<root, settled, durable, scan>>
 
 ChangeRoot ==
@@ -49,30 +49,32 @@ Settle ==
     /\ settled' = TRUE
     /\ UNCHANGED <<disk, root, durable, dirty, scan>>
 
+\* Hints may be late, imprecise, or absent. Paths also represents overflow.
 Hint ==
-    /\ ~dirty /\ dirty' = TRUE
+    /\ \E hints \in SUBSET Paths : dirty' = dirty \cup hints
+    /\ UNCHANGED <<env, durable, scan>>
+
+\* A deadline independent of traffic. A pending sweep survives later hints.
+Tick ==
+    /\ Periodic /\ dirty # Paths /\ dirty' = Paths
     /\ UNCHANGED <<env, durable, scan>>
 
 \* A failed read or interruption before commit throws away all staged work.
 Interrupt ==
     /\ ~settled /\ phase # "idle"
-    /\ ResetScan /\ dirty' = TRUE
+    /\ ResetScan /\ dirty' = Paths
     /\ UNCHANGED <<env, durable>>
 
 Start ==
-    /\ ~paused /\ phase = "idle" /\ root = "original"
-    /\ phase' = "collect" /\ pending' = Paths /\ sample' = Empty
-    /\ dirty' = FALSE
+    /\ ~paused /\ phase = "idle" /\ root = "original" /\ dirty # {}
+    /\ phase' = "collect" /\ pending' = dirty /\ scope' = dirty
+    /\ sample' = index /\ dirty' = {}
     /\ UNCHANGED <<env, durable>>
-
-\* The fast path and the periodic sweep use the same scanner.
-Wake == dirty /\ Start
-Sweep == Periodic /\ ~dirty /\ Start
 
 RejectRoot ==
     /\ ~paused /\ root # "original"
     /\ paused' = (root = "other")
-    /\ ResetScan /\ dirty' = TRUE
+    /\ ResetScan /\ dirty' = Paths
     /\ UNCHANGED <<index, env>>
 
 Read(p) ==
@@ -80,17 +82,22 @@ Read(p) ==
     /\ phase = "collect"
     /\ sample' = [sample EXCEPT ![p] = disk[p]]
     /\ pending' = pending \ {p}
-    /\ UNCHANGED <<env, durable, phase, dirty>>
+    /\ UNCHANGED <<env, durable, phase, scope, dirty>>
 
 Retry ==
-    /\ ResetScan /\ dirty' = TRUE
+    /\ ResetScan /\ dirty' = Paths
     /\ UNCHANGED <<env, durable>>
+
+\* Only an existing object in its original slot can be patched. Any
+\* structural uncertainty discards the patch and requests a full sweep.
+StableSlots ==
+    \A p \in scope : index[p] # "absent" /\ Key(sample[p]) = Key(index[p])
 
 Validate ==
     /\ phase = "collect" /\ pending = {}
-    /\ IF Consistent(sample)
-       THEN /\ phase' = "validate" /\ pending' = Paths
-            /\ UNCHANGED <<env, durable, sample, dirty>>
+    /\ IF Consistent(sample) /\ (scope = Paths \/ StableSlots)
+       THEN /\ phase' = "validate" /\ pending' = scope
+            /\ UNCHANGED <<env, durable, sample, scope, dirty>>
        ELSE Retry
 
 \* Recheck metadata, one path at a time. This reduces torn observations
@@ -99,7 +106,7 @@ Recheck(p) ==
     /\ phase = "validate" /\ p \in pending
     /\ IF sample[p] = disk[p]
        THEN /\ pending' = pending \ {p}
-            /\ UNCHANGED <<env, durable, phase, sample, dirty>>
+            /\ UNCHANGED <<env, durable, phase, sample, scope, dirty>>
        ELSE Retry
 
 Commit ==
@@ -111,9 +118,9 @@ Advance ==
     /\ root = "original" /\ ~paused
     /\ (Validate \/ Commit \/ \E p \in Paths : Read(p) \/ Recheck(p))
 
-Work == Wake \/ Sweep \/ Advance \/ RejectRoot
-Next == Mutate \/ ChangeRoot \/ Hint \/ Interrupt \/ Settle \/ Work
-Spec == Init /\ [][Next]_vars /\ WF_vars(Work)
+Work == Start \/ Advance \/ RejectRoot
+Next == Mutate \/ ChangeRoot \/ Hint \/ Interrupt \/ Settle \/ Tick \/ Work
+Spec == Init /\ [][Next]_vars /\ WF_vars(Work) /\ WF_vars(Tick)
 
 IndexValid == index \in Trees
 CompleteBatch == [][
@@ -124,7 +131,16 @@ ProtectRoot == [][
     /\ ((root # "original" \/ paused) => index' = index)
     /\ (paused => paused')
 ]_vars
-KeepHints == [][(dirty /\ phase # "idle") => dirty']_vars
+KeepHints == [][phase # "idle" => dirty \subseteq dirty']_vars
+PatchSafety == [][
+    (index' # index /\ scope # Paths) =>
+        /\ StableSlots
+        /\ \A p \in Paths \ scope : index'[p] = index[p]
+]_vars
+Escalate == [][
+    (phase = "collect" /\ pending = {} /\ scope # Paths /\ ~StableSlots) =>
+        (phase' = phase \/ (phase' = "idle" /\ dirty' = Paths /\ index' = index))
+]_vars
 Convergence == (<>settled) => <>[](index = disk)
 
 \* Deliberately too strong for path-by-path reads. See MovesOnly.cfg.

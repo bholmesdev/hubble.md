@@ -1,8 +1,12 @@
 # Observing a changing Folder
 
-A watcher notification marks the Folder dirty. A single observer reads paths into a temporary sample, checks that each native object occurs at most once, then rechecks each path. A disagreement or interrupted read discards the sample. A completed scan can replace the local index in one commit. Only a new scan consumes the dirty flag, so hints received during a scan survive the commit.
+A watcher hint adds paths to a pending set. Starting work takes that set as its scope and clears it for the next batch. Hints during a scan survive the commit. The model uses both paths together for a full sweep and a singleton for a targeted edit.
 
-The watcher can lose every notification. A periodic scan can start even when the dirty flag is clear. The model abstracts away time, batch size and scan cost.
+A targeted observation starts from the committed index and replaces only the hinted value. It may publish a content revision only if the path was already occupied and its native identity survives. The observer rechecks the sample before commit. Missing objects, changed identities, interrupted reads and conflicting observations discard the candidate and request a full sweep. Only full sweeps can infer changes to the tree structure.
+
+The watcher can lose every notification. A separate fair timer requests a full sweep even under a stream of targeted hints. Further hints cannot shrink a pending sweep. The model abstracts away time, batch size and scan cost.
+
+In Rust a patch can include several files. The scanner checks each ancestor and leaf against the index with no-follow opens, then reopens the paths to verify the whole batch. SQLite reads only these chains and commits the changed rows and replay batch under the same generation guard used by sweeps. The two-path model checks the rule for a single edited path with an unrelated neighbor. Rust tests exercise nested paths and multi-file commits. The model does not prove the implementation or the filesystem identity heuristic.
 
 ## Checks
 
@@ -14,9 +18,11 @@ The watcher can lose every notification. A periodic scan can start even when the
 | CompleteBatch | Only a completed validation can change the index. Interruptions leave it intact. |
 | ProtectRoot | Missing and unrelated roots cannot change the index. An observed identity mismatch blocks automatic resumption. |
 | KeepHints | A hint received mid-scan stays pending through completion or interruption. |
+| PatchSafety | Targeted commits preserve native identity and leave every path outside the scope unchanged. |
+| Escalate | A targeted sample with an absent or replaced object cannot advance to validation. It must reset with a full sweep pending. |
 | Convergence | After the environment settles, eventually the index agrees with disk and stays equal. |
 
-The environment may declare itself settled at any point when the original root is accessible and the registration is unpaused. From that point, it stops mutations, interruptions and root changes. Watcher hints can still arrive. The observer cannot read this promise. Weak fairness of the worker means continuously enabled work eventually runs. A stale scan already underway may finish before convergence. There is no deadline or progress guarantee under endless disruption.
+The environment may declare itself settled at any point when the original root is accessible and the registration is unpaused. From that point, it stops mutations, interruptions and root changes. Watcher hints can still arrive. The observer cannot read this promise. Weak fairness of both the worker and the timer means continuously enabled work eventually runs. A stale scan already underway may finish before convergence. There is no deadline or progress guarantee under endless disruption.
 
 ## Two counterexamples
 
