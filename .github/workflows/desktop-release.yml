@@ -6,6 +6,9 @@ on:
       - "desktop-v*"
   workflow_dispatch:
 
+env:
+  HUBBLE_SYNC_DISABLED: ${{ vars.HUBBLE_SYNC_DISABLED }}
+
 jobs:
   prepare-release:
     name: Prepare GitHub Release

@@ -115,6 +115,12 @@ function bundleDictation(): Plugin {
 
 export default defineConfig({
 	main: {
+		// A disabled release must stay on native watchers even on GUI launches
+		// that do not inherit the build machine's environment.
+		define:
+			process.env.HUBBLE_SYNC_DISABLED === "1"
+				? { "process.env.HUBBLE_SYNC_DISABLED": JSON.stringify("1") }
+				: {},
 		plugins: [
 			externalizeDepsPlugin({
 				exclude: ["@hubble.md/runtime", "@tailwindcss/browser", "alpinejs"],

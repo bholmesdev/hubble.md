@@ -49,6 +49,7 @@ export class WorkspaceSession {
 		this.current = session;
 		if (
 			(process.platform === "darwin" || process.platform === "linux") &&
+			process.env.HUBBLE_SYNC_DISABLED !== "1" &&
 			!this.watch
 		) {
 			session.watcher = watchHubbleSync(root, this.files, notify, (error) => {

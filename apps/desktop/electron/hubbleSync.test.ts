@@ -45,6 +45,36 @@ async function setupDaemon() {
 }
 
 syncTest(
+	"native-only mode skips daemon discovery and still watches files",
+	async () => {
+		const dir = await fs.mkdtemp("/tmp/hubble-native-");
+		const connect = vi.spyOn(HubbleSync, "connect");
+		const notify = vi.fn();
+		const session = new WorkspaceSession(notify);
+		vi.stubEnv("HUBBLE_SYNC_DISABLED", "1");
+		try {
+			session.start(dir);
+			const note = path.join(dir, "new.md");
+			await fs.writeFile(note, "first");
+			await vi.waitFor(
+				() =>
+					expect(notify).toHaveBeenCalledWith({ kind: "paths", paths: [note] }),
+				{ timeout: 3000 },
+			);
+			expect(connect).not.toHaveBeenCalled();
+			expect(notify).not.toHaveBeenCalledWith(
+				expect.objectContaining({ kind: "warning" }),
+			);
+		} finally {
+			session.close();
+			connect.mockRestore();
+			vi.unstubAllEnvs();
+			await fs.rm(dir, { recursive: true, force: true });
+		}
+	},
+);
+
+syncTest(
 	"reuses a compatible daemon and translates workspace changes to granted paths",
 	async () => {
 		const { root, notify, session, client, pid } = await setupDaemon();
