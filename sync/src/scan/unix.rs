@@ -1,4 +1,4 @@
-use crate::identity::{Entry, Index, Node, Sample, removed, resolve};
+use crate::identity::{Entry, Index, Node, Sample};
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, openat, statat};
 use std::{
@@ -7,7 +7,6 @@ use std::{
     fs::{File, Metadata},
     os::unix::fs::MetadataExt,
     path::{Component, Path},
-    time::Duration,
 };
 
 const FLAGS: OFlags = OFlags::RDONLY
@@ -176,7 +175,7 @@ fn open_indexed(root: &Path, expected: &str, chain: &[Node]) -> Result<Observed>
 
 /// Observation.StableSlots: produce a patch only for unchanged bindings.
 /// Re-open every path after hashing the entire batch, before publishing any of it.
-pub(crate) fn edits(root: &Path, expected: &str, chains: &[Vec<Node>]) -> Result<Index> {
+pub fn edits(root: &Path, expected: &str, chains: &[Vec<Node>]) -> Result<Index> {
     #[cfg(target_os = "macos")]
     let _policy = crate::macos::without_downloads()?;
     let mut patch = Index::new();
@@ -246,50 +245,14 @@ fn walk(dir: &File, parent: &str, cache: &HashMap<&str, &Entry>, out: &mut Sampl
     Ok(())
 }
 
-fn read<'a>(root: &Path, expected: &str, cache: impl Iterator<Item = &'a Entry>) -> Result<Sample> {
+pub fn sample(root: &Path, expected: &str, cache: &HashMap<&str, &Entry>) -> Result<Sample> {
     #[cfg(target_os = "macos")]
     let _policy = crate::macos::without_downloads()?;
     let dir = open_root(root)?;
     ensure!(key(&dir.metadata()?) == expected, "root identity changed");
     let mut sample = Sample::new();
-    walk(
-        &dir,
-        "",
-        &cache.map(|e| (e.key.as_str(), e)).collect(),
-        &mut sample,
-    )?;
+    walk(&dir, "", cache, &mut sample)?;
     Ok(sample)
-}
-
-/// Recheck all names and stamps, reusing the first pass's file digests.
-pub fn observe(root: &Path, expected: &str, old: &Index) -> Result<Index> {
-    let sample = read(root, expected, old.values().map(|n| &n.entry))?;
-    ensure!(
-        read(root, expected, sample.values())? == sample,
-        "folder changed during scan"
-    );
-    resolve(old, sample)
-}
-
-/// Publication.Sample. An aborted or contradictory confirmation leaves
-/// the old index intact. Never carry deletion evidence across restarts.
-pub fn confirm(
-    old: &Index,
-    mut observe: impl FnMut() -> Result<Index>,
-    delay: Duration,
-) -> Result<Index> {
-    let first = observe()?;
-    let missing = removed(old, &first);
-    if missing.is_empty() {
-        return Ok(first);
-    }
-    std::thread::sleep(delay);
-    let second = observe()?;
-    ensure!(
-        missing == removed(old, &second),
-        "deletion evidence changed; retry scan"
-    );
-    Ok(second)
 }
 
 #[cfg(all(test, target_os = "macos"))]

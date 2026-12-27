@@ -77,11 +77,18 @@ fn find(db: &Connection, id: &str) -> Result<Folder> {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(path)?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::create_dir_all(path)?;
+        }
         let state = path.canonicalize()?;
         let mut db = Connection::open(state.join("index.sqlite"))?;
         db.busy_timeout(Duration::from_secs(5))?;

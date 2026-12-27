@@ -1,7 +1,10 @@
 use anyhow::Result;
 use hubble_sync::{identity::Index, scan, store::Store};
 use serde_json::Value;
-use std::{collections::BTreeMap, fs, os::unix::fs::symlink, time::Duration};
+use std::{collections::BTreeMap, fs, time::Duration};
+
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 
 #[test]
 fn replay_after_restart_matches_tree() -> Result<()> {
@@ -10,6 +13,7 @@ fn replay_after_restart_matches_tree() -> Result<()> {
     let db = d.path().join("db");
     fs::create_dir_all(path.join("drafts"))?;
     fs::write(path.join("drafts/a"), "original")?;
+    #[cfg(unix)]
     symlink(&db, path.join("excluded"))?;
     let mut store = Store::open(&db)?;
     let id = store.register(&path)?.id;
