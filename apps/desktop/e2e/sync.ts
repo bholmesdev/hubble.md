@@ -8,6 +8,7 @@ export default async function setupSync() {
 	if (process.platform !== "darwin" && process.platform !== "linux") return;
 	const stateDir = await mkdtemp("/tmp/hubble-e2e-sync-");
 	process.env.HUBBLE_SYNC_STATE = stateDir;
+	process.env.HUBBLE_SYNC_IDLE_TIMEOUT_SECS = "0";
 	const client = await HubbleSync.connect({
 		stateDir,
 		binary: path.resolve(import.meta.dirname, "../out/native/hubble-sync"),

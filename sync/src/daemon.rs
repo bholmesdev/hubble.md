@@ -3,6 +3,7 @@
 use crate::{Command, observer::Worker};
 use anyhow::{Context, Result, bail, ensure};
 use hubble_sync::store::{Folder, SCHEMA_VERSION, Store};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -235,6 +236,15 @@ fn private(state: &Path) -> Result<()> {
 
 pub fn run(state: PathBuf, interval: u64) -> Result<()> {
     use std::os::unix::fs::DirBuilderExt;
+    let seconds = std::env::var("HUBBLE_SYNC_IDLE_TIMEOUT_SECS")
+        .unwrap_or_else(|_| "0".into())
+        .parse::<u32>()
+        .context("expected an idle timeout in seconds")?;
+    ensure!(seconds <= 86400, "idle timeout cannot exceed one day");
+    let timeout = (seconds > 0).then_some(Timespec {
+        tv_sec: seconds.into(),
+        tv_nsec: 0,
+    });
     fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)
@@ -264,11 +274,44 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
         })?;
     }
     let listener = UnixListener::bind(&socket)?;
+    listener.set_nonblocking(true)?;
     fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
     eprintln!("Hubble Sync listening on {}", socket.display());
-    for conn in listener.incoming() {
-        let mut stream = match conn {
-            Ok(s) => s,
+    // A completed request can release the last temporary observer. Wake the
+    // accept loop then, rather than polling for idle workers in the background.
+    let (mut completed, wake) = UnixStream::pair()?;
+    let wake = Arc::new(wake);
+    loop {
+        let idle = Arc::strong_count(&service) == 1 && service.workers.lock().unwrap().is_empty();
+        let mut fds = [
+            PollFd::new(&listener, PollFlags::IN),
+            PollFd::new(&completed, PollFlags::IN),
+        ];
+        let expired = match poll(&mut fds, if idle { timeout.as_ref() } else { None }) {
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(e.into()),
+            Ok(count) => count == 0,
+        };
+        let incoming = fds[0].revents().contains(PollFlags::IN);
+        if fds[1].revents().contains(PollFlags::IN) {
+            completed.read_exact(&mut [0])?;
+        }
+        if !incoming && !expired {
+            continue;
+        }
+        let mut stream = match listener.accept() {
+            Ok((s, _)) => {
+                s.set_nonblocking(false)?;
+                s
+            }
+            // Give a connection queued at the deadline priority over shutdown.
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                if expired {
+                    fs::remove_file(&socket)?;
+                    return Ok(());
+                }
+                continue;
+            }
             Err(e) => {
                 eprintln!("Accept failed: {e}");
                 std::thread::sleep(Duration::from_millis(100));
@@ -279,6 +322,7 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
             continue;
         }
         let service = service.clone();
+        let wake = wake.clone();
         std::thread::spawn(move || {
             if let Err(error) = handle(&service, &mut stream) {
                 let _ = writeln!(
@@ -287,9 +331,11 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
                     json!({"version":VERSION,"error":error.to_string()})
                 );
             }
+            drop(stream);
+            drop(service);
+            let _ = (&*wake).write_all(&[1]);
         });
     }
-    Ok(())
 }
 
 /// Do not retry a mutation locally after a lost response.

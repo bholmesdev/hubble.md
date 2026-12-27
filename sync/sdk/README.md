@@ -42,6 +42,8 @@ try {
 
 ## Lifecycle
 
+- A daemon started with `binary` exits after 60 seconds without requests, subscriptions or persistent observers. The next request from a client with `binary` can launch it again, including through an existing Folder handle. A client without `binary` requires an externally managed daemon. Existing daemons keep their launch settings. Set `HUBBLE_SYNC_IDLE_TIMEOUT_SECS` before launch to change the timeout (1–86400 seconds, or 0 to disable).
+
 - Share one client across windows. Use `client.listFolders()` and `client.folder(id)` to attach to a known registration. `openFolder(path)` registers the root persistently and requests a scan. Use `openFolder(path, { persistent: false })` for temporary observation. This prepares a cache without starting a worker. The first read from `subscribe()` starts observation and reconciles changes before delivering a snapshot or replay. Calling `snapshot()` alone reads the cached state, which can be stale or initially empty.
 - Stop the stream by breaking the loop, aborting its signal or closing the client. The last disconnect stops a temporary observer after the socket closes and pending scans finish. Idle temporary streams check for disconnects every second. The daemon retains the Folder ID, index and replay history across restarts.
 - `listFolders()` includes dormant caches. Its `persistent` flag distinguishes background observation from temporary observation. A default open or CLI `add` promotes a cache. Temporary opens never downgrade existing registrations, including those created before alpha.4. Use `forget` only to discard the cache and its history.

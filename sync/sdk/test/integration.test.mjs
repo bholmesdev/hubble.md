@@ -396,3 +396,62 @@ test(
     assert.deepEqual(sdk(), [env.HUBBLE_SYNC_STATE, []]);
   },
 );
+
+async function waitForExit(pid) {
+  for (let i = 0; i < 80; i++) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (error.code === "ESRCH") return;
+      throw error;
+    }
+    await sleep(100);
+  }
+  assert.fail("Daemon did not exit after the idle timeout");
+}
+
+test(
+  "idle exit preserves the cache and a retained handle can resubscribe",
+  options,
+  async (t) => {
+    const previous = process.env.HUBBLE_SYNC_IDLE_TIMEOUT_SECS;
+    process.env.HUBBLE_SYNC_IDLE_TIMEOUT_SECS = "1";
+    t.after(() => {
+      if (previous === undefined)
+        delete process.env.HUBBLE_SYNC_IDLE_TIMEOUT_SECS;
+      else process.env.HUBBLE_SYNC_IDLE_TIMEOUT_SECS = previous;
+    });
+    const { client, path, pid, stateDir, cli } = await setup(t);
+    const note = join(path, "note.md");
+    await writeFile(note, "original");
+    const folder = await client.openFolder(path, { persistent: false });
+    const stream = folder.subscribe();
+    const original = (await stream.next()).value;
+    await sleep(1300);
+    assert.equal(cli("daemon-status").pid, pid);
+    await stream.return();
+    await waitForObservers(client, 0);
+
+    // Reconnect within the grace period and reset the deadline.
+    await sleep(650);
+    assert.equal(cli("daemon-status").pid, pid);
+    await sleep(650);
+    assert.equal(cli("daemon-status").pid, pid);
+    await waitForExit(pid);
+    await assert.rejects(stat(join(stateDir, "ss.sock")), { code: "ENOENT" });
+
+    await writeFile(note, "new");
+    const resumed = folder.subscribe({ reconnect: false });
+    const fresh = (await resumed.next()).value;
+    assert.equal(fresh.nodes[0].id, original.nodes[0].id);
+    assert.equal(fresh.nodes[0].size, 3);
+    const restarted = cli("daemon-status").pid;
+    assert.notEqual(restarted, pid);
+    await client.openFolder(path);
+    await resumed.return();
+    await sleep(1500);
+    assert.equal(cli("daemon-status").pid, restarted);
+    cli("forget", folder.id);
+    await waitForExit(restarted);
+  },
+);

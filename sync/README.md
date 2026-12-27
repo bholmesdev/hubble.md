@@ -45,6 +45,8 @@ The rename preserves the node ID. The last command prints status and follows new
 
 ## Share observers between apps
 
+An SDK-launched daemon exits after 60 idle seconds. A manually launched daemon stays running by default. Set `HUBBLE_SYNC_IDLE_TIMEOUT_SECS` before launch to override either default (1–86400 seconds, or 0 to disable). Each request, including `daemon-status`, resets the timer. Active requests, subscriptions and persistent observers prevent shutdown. Idle exit removes the socket and retains the index.
+
 Run `hubble-sync daemon` in a dedicated terminal. Use the same state directory across terminals. Run `hubble-sync daemon-status` to check its PID, protocol version and observer count. The daemon restarts persistent observers at startup. Temporary SDK subscriptions share an observer until the last disconnect. Dormant folders keep their SQLite index and replay history. The next subscription rescans the folder. CLI `add` and older registrations are persistent. Use Ctrl-C in its terminal to stop it. An app may also launch the binary in the background as described in the [SDK guide](sdk/README.md). For a detached daemon use SIGTERM with the PID from daemon-status. A new instance replaces a leftover socket after acquiring the process lock.
 
 The state directory must be owned by the current user and private (0700). The socket is local to this Unix account. Any process with access to it can use the entire API, including forgetting a registration. Do not expose it to untrusted web content.

@@ -162,10 +162,12 @@ export class HubbleSync {
   private readonly controller = new AbortController();
   private readonly request: Request;
 
-  private constructor(readonly stateDir: string) {
+  private constructor(
+    readonly stateDir: string,
+    private readonly binary: ConnectOptions["binary"],
+  ) {
     this.request = (command, signal) =>
-      frames(
-        stateDir,
+      this.send(
         command,
         signal
           ? AbortSignal.any([signal, this.controller.signal])
@@ -173,30 +175,62 @@ export class HubbleSync {
       );
   }
 
+  private async *send<T>(
+    command: Command,
+    signal: AbortSignal,
+  ): AsyncGenerator<T> {
+    try {
+      yield* frames<T>(this.stateDir, command, signal);
+    } catch (error) {
+      // Idle exit removes the socket. Only retry a missing endpoint, never
+      // a lost response to a command that may already have committed.
+      if (!this.binary || (error as NodeJS.ErrnoException).code !== "ENOENT")
+        throw error;
+      signal.throwIfAborted();
+      await this.ensureDaemon(signal);
+      yield* frames<T>(this.stateDir, command, signal);
+    }
+  }
+
   static async connect(options: ConnectOptions = {}): Promise<HubbleSync> {
     const state =
       options.stateDir ??
       process.env.HUBBLE_SYNC_STATE ??
       process.env.SIMPLE_SYNC_STATE;
-    const client = new HubbleSync(resolve(state ?? defaultStateDir()));
+    const client = new HubbleSync(
+      resolve(state ?? defaultStateDir()),
+      options.binary,
+    );
+    await client.ensureDaemon(client.controller.signal);
+    return client;
+  }
+
+  private async ensureDaemon(signal: AbortSignal) {
+    const probe = () =>
+      first(frames<DaemonInfo>(this.stateDir, { op: "daemonStatus" }, signal));
+    const binary = this.binary;
     try {
-      await client.status();
+      await probe();
     } catch (error) {
       if (
-        !options.binary ||
+        !binary ||
         !["ENOENT", "ECONNREFUSED"].includes(
           (error as NodeJS.ErrnoException).code ?? "",
         )
       )
         throw error;
       const child = spawn(
-        resolve(
-          typeof options.binary === "function"
-            ? options.binary()
-            : options.binary,
-        ),
-        ["--state", client.stateDir, "daemon"],
-        { detached: true, stdio: "ignore" },
+        resolve(typeof binary === "function" ? binary() : binary),
+        ["--state", this.stateDir, "daemon"],
+        {
+          detached: true,
+          stdio: "ignore",
+          env: {
+            ...process.env,
+            HUBBLE_SYNC_IDLE_TIMEOUT_SECS:
+              process.env.HUBBLE_SYNC_IDLE_TIMEOUT_SECS ?? "60",
+          },
+        },
       );
       await new Promise<void>((ok, fail) => {
         child.once("error", fail);
@@ -209,14 +243,13 @@ export class HubbleSync {
       for (let i = 0; ; i++) {
         await sleep(50);
         try {
-          await client.status();
+          await probe();
           break;
         } catch (e) {
           if (i >= 99 || !retryable(e)) throw e;
         }
       }
     }
-    return client;
   }
 
   status() {
