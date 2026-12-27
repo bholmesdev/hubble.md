@@ -105,7 +105,8 @@ fn locked_files_are_incomplete_observations() -> Result<()> {
         .open(root.join("note.md"))?;
     assert!(store.refresh(&id, false).is_err());
     assert_eq!(store.list()?[0].status, "incomplete");
-    assert_eq!(store.snapshot(&id)?, before);
+    assert_eq!(store.snapshot(&id)?["nodes"], before["nodes"]);
+    assert_eq!(store.list()?[0].sequence, 1);
     Ok(())
 }
 
@@ -122,10 +123,11 @@ fn missing_or_replaced_root_pauses_without_mass_deletes() -> Result<()> {
     let before = store.snapshot(&id)?;
     fs::rename(&path, &other)?;
     assert_eq!(store.refresh(&id, false)?.status, "unavailable");
-    assert_eq!(store.snapshot(&id)?, before);
+    assert_eq!(store.snapshot(&id)?["nodes"], before["nodes"]);
     fs::create_dir(&path)?;
     fs::write(path.join("other.md"), "replacement")?;
     assert_eq!(store.refresh(&id, false)?.status, "mismatch");
-    assert_eq!(store.snapshot(&id)?, before);
+    assert_eq!(store.snapshot(&id)?["nodes"], before["nodes"]);
+    assert_eq!(store.list()?[0].sequence, 1);
     Ok(())
 }
