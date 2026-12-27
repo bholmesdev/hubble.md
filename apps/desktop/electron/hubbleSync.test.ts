@@ -178,12 +178,16 @@ it.runIf(process.platform === "darwin").each(["exit", "incomplete", "alias"])(
 			scenario === "alias" ? path.join(alias, "note.md") : file,
 			changed,
 		);
-		if (scenario === "exit") stopDaemon();
+		if (scenario === "exit") {
+			stopDaemon();
+			await fs.appendFile(file, "before handoff");
+		}
 		const link = path.join(root, "link");
 		if (scenario === "incomplete") {
 			const original = path.join(root, "original");
 			await fs.writeFile(original, "other");
 			await fs.link(original, link);
+			await fs.appendFile(file, "before scan");
 			await expect(
 				client.folder((await client.listFolders())[0].id).scan(),
 			).rejects.toThrow("duplicate filesystem identity");
@@ -196,16 +200,19 @@ it.runIf(process.platform === "darwin").each(["exit", "incomplete", "alias"])(
 					),
 				{ timeout: 3000 },
 			);
-		await vi.waitFor(
-			async () => {
-				changed.mockClear();
-				await fs.appendFile(file, "!");
-				await vi.waitFor(() => expect(changed).toHaveBeenCalled(), {
-					timeout: 250,
-				});
-			},
-			{ timeout: 2500 },
-		);
+		if (scenario === "alias") {
+			await vi.waitFor(
+				async () => {
+					await fs.appendFile(file, "!");
+					await vi.waitFor(() => expect(changed).toHaveBeenCalled(), {
+						timeout: 250,
+					});
+				},
+				{ timeout: 2500 },
+			);
+		} else {
+			await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+		}
 		if (scenario === "incomplete") {
 			notify.mockClear();
 			await fs.unlink(link);
@@ -213,6 +220,37 @@ it.runIf(process.platform === "darwin").each(["exit", "incomplete", "alias"])(
 			await vi.waitFor(
 				() => expect(notify).toHaveBeenCalledWith({ kind: "refresh" }),
 				{ timeout: 4000 },
+			);
+		}
+	},
+	90000,
+);
+
+it.runIf(process.platform === "darwin")(
+	"reports directory alias creation and removal to the sidebar",
+	async () => {
+		const { root, notify, session } = await setupDaemon();
+		const notes = path.join(root, "target");
+		const alias = path.join(root, "alias");
+		await fs.mkdir(notes);
+		session.start(root);
+		await vi.waitFor(
+			() => expect(notify).toHaveBeenCalledWith({ kind: "refresh" }),
+			{ timeout: 5000 },
+		);
+		for (const action of [
+			() => fs.symlink(notes, alias),
+			() => fs.unlink(alias),
+		]) {
+			notify.mockClear();
+			await action();
+			await vi.waitFor(
+				() =>
+					expect(notify).toHaveBeenCalledWith({
+						kind: "paths",
+						paths: [alias],
+					}),
+				{ timeout: 2500 },
 			);
 		}
 	},

@@ -1,5 +1,6 @@
+import { lstat } from "node:fs/promises";
 import path from "node:path";
-import { FolderView, HubbleSync } from "@hubble-sync/client";
+import { type FolderInfo, FolderView, HubbleSync } from "@hubble-sync/client";
 import type { WorkspaceWatchEvent } from "../src/desktopApi/types";
 import type { FileSubscriptions } from "./fileSubscriptions";
 import { ignoreConfigFiles, isIgnoredWorkspacePath } from "./workspaceSidebar";
@@ -28,7 +29,8 @@ export function watchHubbleSync(
 				return path.join(resources, "native", "hubble-sync");
 			},
 		});
-		let backup: WatchHandle | null = null;
+		let status: FolderInfo["status"] | undefined;
+		const hints = watchSidebarHints(root, () => status, notify, signal);
 		try {
 			if (signal.aborted) return;
 			const folder = await client.openFolder(root, { persistent: false });
@@ -45,18 +47,10 @@ export function watchHubbleSync(
 				// Advance the view even while paused. A resumed folder gets a full refresh.
 				const changes =
 					update.type === "batch" ? view?.apply(update) : undefined;
-				const status = update.folder.status;
-				if (status !== "incomplete" && backup) {
-					backup.close();
-					backup = null;
-				}
-				if (status === "incomplete" && !backup) {
+				const previousStatus = status;
+				status = update.folder.status;
+				if (status === "incomplete" && previousStatus !== status) {
 					files.setWorkspace();
-					backup = watchWorkspace(
-						root,
-						(paths) => notify({ kind: "paths", paths }),
-						() => notify({ kind: "refresh" }),
-					);
 					notify({ kind: "refresh" });
 				}
 				if (status !== "available") {
@@ -102,7 +96,8 @@ export function watchHubbleSync(
 				else if (sidebar.size) notify({ kind: "paths", paths: [...sidebar] });
 			}
 		} finally {
-			backup?.close();
+			status = undefined;
+			hints?.close();
 			client.close();
 		}
 	}
@@ -110,4 +105,43 @@ export function watchHubbleSync(
 		if (!signal.aborted) onError(error);
 	});
 	return { close: () => controller.abort() };
+}
+
+function watchSidebarHints(
+	root: string,
+	status: () => FolderInfo["status"] | undefined,
+	notify: (event: WorkspaceWatchEvent) => void,
+	signal: AbortSignal,
+) {
+	// Sync excludes links, but the sidebar shows in-folder directory aliases.
+	// A removed link is indistinguishable from any other missing path.
+	return watchWorkspace(
+		root,
+		(paths) => {
+			if (status() === "incomplete") {
+				notify({ kind: "paths", paths });
+				return;
+			}
+			if (status() !== "available") return;
+			const visible = paths.filter((file) => !isIgnoredWorkspacePath(file));
+			if (visible.length > 100) {
+				notify({ kind: "refresh" });
+				return;
+			}
+			void Promise.all(
+				visible.map(async (file) => {
+					const stat = await lstat(file).catch(() => undefined);
+					return !stat || stat.isSymbolicLink();
+				}),
+			).then((include) => {
+				if (signal.aborted || status() !== "available") return;
+				const links = visible.filter((_, i) => include[i]);
+				if (links.length) notify({ kind: "paths", paths: links });
+			});
+		},
+		() => {
+			if (status() === "available" || status() === "incomplete")
+				notify({ kind: "refresh" });
+		},
+	);
 }

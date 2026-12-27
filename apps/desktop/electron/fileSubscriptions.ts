@@ -25,7 +25,10 @@ export class FileSubscriptions {
 	remove(id: string) {
 		const entry = this.files.get(id);
 		this.files.delete(id);
-		void entry?.watcher?.close();
+		if (entry?.watcher) {
+			void entry.watcher.close();
+			entry.watcher = undefined;
+		}
 	}
 
 	clear() {
@@ -36,7 +39,7 @@ export class FileSubscriptions {
 		if (this.root === root && this.canonicalRoot === canonicalRoot) return;
 		this.canonicalRoot = canonicalRoot;
 		this.root = root;
-		for (const entry of this.files.values()) this.bind(entry);
+		for (const entry of this.files.values()) this.bind(entry, true);
 	}
 
 	private indexed(file: string) {
@@ -57,16 +60,22 @@ export class FileSubscriptions {
 		}
 	}
 
-	private bind(entry: FileSubscription) {
+	private bind(entry: FileSubscription, reconcile = false) {
 		// Never register an entire parent directory just to follow a standalone file.
 		if (this.indexed(entry.file)) {
 			void entry.watcher?.close();
 			entry.watcher = undefined;
 		} else if (!entry.watcher) {
-			entry.watcher = chokidar
+			const watcher = chokidar
 				.watch(entry.file, { ignoreInitial: true, depth: 0 })
 				.on("all", entry.notify)
 				.on("error", (error) => console.error("File watcher failed:", error));
+			entry.watcher = watcher;
+			// A write missed by Sync can already be part of Chokidar's initial scan.
+			if (reconcile)
+				watcher.once("ready", () => {
+					if (entry.watcher === watcher) entry.notify();
+				});
 		}
 	}
 

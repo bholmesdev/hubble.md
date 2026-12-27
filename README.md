@@ -57,11 +57,11 @@ This repo is a pnpm workspace:
 
 ```text
 .
+├── sync         # Hubble Sync CLI, SDK, packaging and TLA+ models
 ├── apps
 │   ├── desktop  # Electron desktop app (the main Hubble app)
 │   ├── web      # Astro landing page (hubble.md homepage)
 │   └── www      # React + Convex web app (Hubble in the browser. HEAVILY WIP)
-├── sync         # Hubble Sync CLI, SDK, packaging and TLA+ models
 └── packages
     ├── editor         # Framework-agnostic Markdown editor core (Tiptap + Markdown conversion)
     ├── ui             # Shared React editor UI built on the editor core
