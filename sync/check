@@ -1,13 +1,14 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-jar=${TLA_JAR:-${XDG_CACHE_HOME:-"$HOME/.cache"}/hubble-sync/tla2tools.jar}
+digest=660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8
+jar=${TLA_JAR:-${XDG_CACHE_HOME:-"$HOME/.cache"}/hubble-sync/tla2tools-$digest.jar}
 if [ ! -f "$jar" ]; then
   mkdir -p "$(dirname "$jar")"
   tmp=$(mktemp "$jar.XXXXXX")
   trap 'rm -f "$tmp"' EXIT
   curl -fsSL https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar -o "$tmp"
-  echo "cb415ca1d408c5201e7c039921969700e7829451ebc53605b3e500b866e7b04d  $tmp" | shasum -a 256 -c -
+  echo "$digest  $tmp" | shasum -a 256 -c -
   mv "$tmp" "$jar"
 fi
 case "$jar" in /*) ;; *) jar="$PWD/$jar" ;; esac
