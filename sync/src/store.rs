@@ -7,7 +7,8 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    path::{Path, PathBuf},
+    collections::BTreeSet,
+    path::{Component, Path, PathBuf},
     time::Duration,
 };
 use uuid::Uuid;
@@ -100,6 +101,8 @@ impl Store {
           CREATE TABLE IF NOT EXISTS nodes(
             folder TEXT REFERENCES folders(id) ON DELETE CASCADE, id TEXT, data TEXT NOT NULL,
             PRIMARY KEY(folder,id));
+          CREATE INDEX IF NOT EXISTS node_slot ON nodes(
+            folder,json_extract(data,'$.parent_id'),json_extract(data,'$.entry.name'));
           CREATE TABLE IF NOT EXISTS events(
             folder TEXT REFERENCES folders(id) ON DELETE CASCADE, seq INTEGER, data TEXT NOT NULL,
             PRIMARY KEY(folder,seq));",
@@ -197,11 +200,67 @@ impl Store {
         Ok(json!({"folder":f,"type":"events","batches":batches}))
     }
 
+    /// Resolve only the hinted paths in one SQLite snapshot. Unknown names,
+    /// interrupted reads and structural changes invalidate the *whole* patch.
+    pub fn refresh_edits(&mut self, id: &str, paths: &BTreeSet<PathBuf>) -> Result<Folder> {
+        let Ok((f, chains)) = self.edit_targets(id, paths) else {
+            return self.refresh(id, false);
+        };
+        let Ok(new) = scan::edits(&f.path, &f.root, &chains) else {
+            return self.refresh(id, false);
+        };
+        let old: Index = chains
+            .into_iter()
+            .filter_map(|mut chain| chain.pop())
+            .map(|node| (node.id.clone(), node))
+            .collect();
+        ensure!(old.keys().eq(new.keys()), "edit patch changed membership");
+        self.commit(f, &old, Ok(new))
+    }
+
+    fn edit_targets(
+        &self,
+        id: &str,
+        paths: &BTreeSet<PathBuf>,
+    ) -> Result<(Folder, Vec<Vec<Node>>)> {
+        let tx = self.db.unchecked_transaction()?;
+        let f = find(&tx, id)?;
+        ensure!(
+            f.status == "available" && !paths.is_empty(),
+            "full scan required"
+        );
+        let mut lookup = tx.prepare(
+            "SELECT data FROM nodes WHERE folder=? AND json_extract(data,'$.parent_id') IS ?
+             AND json_extract(data,'$.entry.name')=?",
+        )?;
+        let mut chains = Vec::new();
+        for path in paths {
+            let mut chain: Vec<Node> = Vec::new();
+            for part in path.strip_prefix(&f.path)?.components() {
+                let Component::Normal(name) = part else {
+                    anyhow::bail!("invalid path")
+                };
+                let parent = chain.last().map(|n| n.id.as_str());
+                let name = name.to_str().context("expected UTF-8 path")?;
+                let data: String = lookup.query_row(params![id, parent, name], |row| row.get(0))?;
+                let node: Node = serde_json::from_str(&data)?;
+                ensure!(
+                    node.entry.name == name && node.parent_id.as_deref() == parent,
+                    "invalid slot"
+                );
+                chain.push(node);
+            }
+            ensure!(!chain.is_empty(), "root hint");
+            chains.push(chain);
+        }
+        Ok((f, chains))
+    }
+
     /// Scan outside the write transaction. A generation check prevents an
     /// older CLI process from overwriting a newer scan or a pause.
     pub fn refresh(&mut self, id: &str, resume: bool) -> Result<Folder> {
         let tx = self.db.transaction()?;
-        let mut f = find(&tx, id)?;
+        let f = find(&tx, id)?;
         if f.status == "mismatch" && !resume {
             return Ok(f);
         }
@@ -212,6 +271,13 @@ impl Store {
             || scan::observe(&f.path, &f.root, &old),
             Duration::from_millis(250),
         );
+        self.commit(f, &old, result)
+    }
+
+    // For an edit patch both maps contain exactly the same logical IDs.
+    // Unrelated rows are absent from both sides of the diff.
+    fn commit(&mut self, mut f: Folder, old: &Index, result: Result<Index>) -> Result<Folder> {
+        let id = f.id.as_str();
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -236,8 +302,8 @@ impl Store {
                     }
                 }
                 Ok(new) => {
-                    let batch = changes(&old, &new);
-                    for uid in removed(&old, &new) {
+                    let batch = changes(old, &new);
+                    for uid in removed(old, &new) {
                         tx.execute(
                             "DELETE FROM nodes WHERE folder=? AND id=?",
                             params![id, uid],

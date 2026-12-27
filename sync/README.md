@@ -79,7 +79,8 @@ A missing root reports `unavailable`. An unrelated root at the same path reports
 
 ## Limits
 
-- The observer scans the entire tree on each coalesced wakeup. Unchanged file digests are reused based on native identity, size, modification and change timestamps. Large files are hashed incrementally. Timestamp or native ID reuse can fool this heuristic.
+- The observer batches notifications for 250 ms of quiet, up to two seconds. For up to 64 distinct in-place file edits it validates the indexed ancestors and file identities, hashes those files and rechecks them before committing one batch. An SQLite index on parent ID and name supports targeted lookups. The first open of an existing database builds this index once.
+- Startup, explicit scans, periodic sweeps (60 seconds by default), creates, moves, atomic replacements, deletes, errors and ambiguous or oversized hints use full reconciliation. Targeted edits never postpone a periodic sweep. Full scans reuse unchanged file digests based on native identity, size, modification and change timestamps. Large files are hashed incrementally. Timestamp or native ID reuse can fool this heuristic.
 - The Unix adapter skips symlinks and special entries. A scan stops if two paths inside one Folder refer to the same file, a subtree is unreadable, or a name is not UTF-8. The SQLite index includes plaintext filenames and digests. Keep the state directory private.
 - A deletion needs two agreeing observations. This reduces false deletions without guaranteeing an atomic view of a changing disk. A missed rename with no native continuity can still appear as a delete and create.
 - When started without a daemon, `watch` runs a standalone observer for its lifetime. Start the daemon before subscribers to share observers. The daemon sets the interval for attached watches. Concurrent scans use generation checks.

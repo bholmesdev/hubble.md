@@ -221,3 +221,117 @@ fn legacy_registrations_keep_their_id_and_background_observation() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn targeted_batch_leaves_unhinted_changes_for_the_next_sweep() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let root = d.path().canonicalize()?.join("notes");
+    fs::create_dir_all(root.join("nested"))?;
+    let a = root.join("a");
+    let b = root.join("nested/a");
+    let missed = root.join("missed");
+    for file in [&a, &b, &missed] {
+        fs::write(file, "old")?;
+    }
+    let mut store = Store::open(&d.path().join("state"))?;
+    let id = store.register(&root)?.id;
+    store.refresh(&id, false)?;
+    fs::write(&a, "new a")?;
+    fs::write(&b, "new b")?;
+    fs::write(&missed, "offline")?;
+    let paths = [a, b].into();
+    assert_eq!(store.refresh_edits(&id, &paths)?.sequence, 2);
+    let events = store.events(&id, 1)?;
+    let changes = events["batches"][0]["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 2);
+    assert!(
+        changes
+            .iter()
+            .all(|c| c["type"] == "modified" && c["node"]["name"] == "a")
+    );
+    assert_ne!(changes[0]["node"]["id"], changes[1]["node"]["id"]);
+    assert_eq!(store.refresh_edits(&id, &paths)?.sequence, 2);
+    assert_eq!(store.refresh(&id, false)?.sequence, 3);
+    let sweep = store.events(&id, 2)?;
+    let changes = sweep["batches"][0]["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["node"]["name"], "missed");
+    Ok(())
+}
+
+#[test]
+fn stale_hint_cannot_claim_the_identity_of_a_moved_file() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let root = d.path().canonicalize()?.join("notes");
+    fs::create_dir(&root)?;
+    let file = root.join("draft");
+    fs::write(&file, "original")?;
+    let mut store = Store::open(&d.path().join("state"))?;
+    let id = store.register(&root)?.id;
+    store.refresh(&id, false)?;
+    let original = store.snapshot(&id)?["nodes"][0]["id"].clone();
+    fs::rename(&file, root.join("archive"))?;
+    fs::write(&file, "unrelated")?;
+    store.refresh_edits(&id, &[file].into())?;
+    let snapshot = store.snapshot(&id)?;
+    let nodes = snapshot["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 2);
+    assert_eq!(
+        nodes.iter().find(|n| n["id"] == original).unwrap()["name"],
+        "archive"
+    );
+    Ok(())
+}
+
+#[test]
+fn ambiguous_batch_does_not_publish_partial_edits() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let root = d.path().canonicalize()?.join("notes");
+    fs::create_dir(&root)?;
+    let file = root.join("b");
+    let a = root.join("a");
+    fs::write(&a, "before")?;
+    fs::write(&file, "old")?;
+    let mut store = Store::open(&d.path().join("state"))?;
+    let id = store.register(&root)?.id;
+    store.refresh(&id, false)?;
+    let original = store.snapshot(&id)?;
+    fs::write(&a, "after")?;
+    fs::hard_link(&file, root.join("duplicate"))?;
+    let paths = [a, file].into();
+    assert!(store.refresh_edits(&id, &paths).is_err());
+    let failed = store.snapshot(&id)?;
+    assert_eq!(failed["folder"]["status"], "incomplete");
+    assert_eq!(failed["nodes"], original["nodes"]);
+    assert_eq!(failed["folder"]["sequence"], 1);
+    fs::remove_file(root.join("duplicate"))?;
+    assert_eq!(store.refresh_edits(&id, &paths)?.sequence, 2);
+    assert_eq!(store.snapshot(&id)?["nodes"].as_array().unwrap().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn targeted_edit_checks_ancestor_identity_even_when_leaf_survives() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let root = d.path().canonicalize()?.join("notes");
+    let parent = root.join("drafts");
+    fs::create_dir_all(&parent)?;
+    let file = parent.join("file");
+    fs::write(&file, "text")?;
+    let mut store = Store::open(&d.path().join("state"))?;
+    let id = store.register(&root)?.id;
+    store.refresh(&id, false)?;
+    fs::rename(&parent, root.join("old"))?;
+    fs::create_dir(&parent)?;
+    fs::rename(root.join("old/file"), &file)?;
+    store.refresh_edits(&id, &[file].into())?;
+    let events = store.events(&id, 1)?;
+    let changes = events["batches"][0]["changes"].as_array().unwrap();
+    assert!(
+        changes
+            .iter()
+            .any(|c| c["type"] == "moved" && c["node"]["name"] == "file")
+    );
+    assert_eq!(store.refresh(&id, false)?.sequence, 2);
+    Ok(())
+}

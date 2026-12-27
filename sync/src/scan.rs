@@ -1,4 +1,4 @@
-use crate::identity::{Entry, Index, Sample, removed, resolve};
+use crate::identity::{Entry, Index, Node, Sample, removed, resolve};
 use anyhow::{Context, Result, ensure};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, statat};
 use std::{
@@ -53,6 +53,79 @@ fn stamp(m: &Metadata) -> String {
     )
 }
 
+fn digest(file: &mut File, expected_stamp: &str) -> Result<String> {
+    let mut h = blake3::Hasher::new();
+    std::io::copy(file, &mut h)?;
+    ensure!(
+        stamp(&file.metadata()?) == expected_stamp,
+        "file changed while hashing"
+    );
+    Ok(h.finalize().to_hex().to_string())
+}
+
+// Resolve every component from a verified parent descriptor. Never follow a
+// replacement link, even if the watcher reports an ordinary content change.
+fn open_indexed(root: &Path, expected: &str, chain: &[Node]) -> Result<(File, Metadata)> {
+    let mut dir = open_root(root)?;
+    ensure!(key(&dir.metadata()?) == expected, "root identity changed");
+    let (leaf, ancestors) = chain.split_last().context("missing leaf")?;
+    for node in ancestors {
+        let entry = &node.entry;
+        ensure!(entry.directory, "not an indexed directory");
+        dir = openat(
+            &dir,
+            entry.name.as_str(),
+            FLAGS | OFlags::DIRECTORY,
+            Mode::empty(),
+        )?
+        .into();
+        ensure!(
+            key(&dir.metadata()?) == entry.key,
+            "directory identity changed"
+        );
+    }
+    ensure!(!leaf.entry.directory, "directory hint");
+    let name = leaf.entry.name.as_str();
+    ensure!(
+        FileType::from_raw_mode(statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW)?.st_mode)
+            == FileType::RegularFile,
+        "expected regular file"
+    );
+    let file: File = openat(&dir, name, FLAGS, Mode::empty())?.into();
+    let m = file.metadata()?;
+    ensure!(
+        m.is_file() && m.nlink() == 1 && key(&m) == leaf.entry.key,
+        "file identity changed"
+    );
+    Ok((file, m))
+}
+
+/// Observation.StableSlots: produce a patch only for unchanged bindings.
+/// Re-open every path after hashing the entire batch, before publishing any of it.
+pub(crate) fn edits(root: &Path, expected: &str, chains: &[Vec<Node>]) -> Result<Index> {
+    let mut patch = Index::new();
+    for chain in chains {
+        let (mut file, m) = open_indexed(root, expected, chain)?;
+        let mut node = chain.last().context("missing leaf")?.clone();
+        let current = stamp(&m);
+        if node.entry.size != m.len() || node.entry.stamp != current {
+            node.entry.size = m.len();
+            node.entry.stamp = current;
+            node.entry.digest = Some(digest(&mut file, &node.entry.stamp)?);
+        }
+        patch.insert(node.id.clone(), node);
+    }
+    for chain in chains {
+        let (_, m) = open_indexed(root, expected, chain)?;
+        let entry = &patch[&chain.last().context("missing leaf")?.id].entry;
+        ensure!(
+            stamp(&m) == entry.stamp && m.len() == entry.size,
+            "file changed during validation"
+        );
+    }
+    Ok(patch)
+}
+
 fn walk(dir: &File, parent: &str, cache: &HashMap<&str, &Entry>, out: &mut Sample) -> Result<()> {
     for item in Dir::read_from(dir)? {
         let item = item?;
@@ -87,13 +160,7 @@ fn walk(dir: &File, parent: &str, cache: &HashMap<&str, &Entry>, out: &mut Sampl
             {
                 prev.digest.clone()
             } else {
-                let mut h = blake3::Hasher::new();
-                std::io::copy(&mut file, &mut h)?;
-                ensure!(
-                    stamp(&file.metadata()?) == e.stamp,
-                    "file changed while hashing"
-                );
-                Some(h.finalize().to_hex().to_string())
+                Some(digest(&mut file, &e.stamp)?)
             };
         }
         // Package managers link into external stores. Only two paths inside
