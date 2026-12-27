@@ -28,7 +28,7 @@ A folder open in the desktop app with **no** workspace configuration (no `.hubbl
 
 ### Hubble Sync
 
-The local service Hubble uses on macOS to observe changes in an open folder. Folder observation works offline and does not copy files between devices.
+The local service Hubble uses on macOS and Linux to observe changes in an open folder. Folder observation works offline and does not copy files between devices.
 
 ### Folder
 

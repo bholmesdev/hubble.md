@@ -9,7 +9,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
-- On macOS, Hubble shares file watching with Hubble Sync and releases its subscription when you close or switch workspaces. [#402](https://github.com/bholmesdev/hubble.md/pull/402)
+- On macOS and Linux, Hubble shares file watching with Hubble Sync and releases its subscription when you close or switch workspaces. [#402](https://github.com/bholmesdev/hubble.md/pull/402)
 
 ### Changed
 

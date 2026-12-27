@@ -47,9 +47,10 @@ export class WorkspaceSession {
 			watcher: null,
 		};
 		this.current = session;
-		// Only macOS ships the daemon. Keep the native watcher available when
-		// the shared daemon cannot start or speaks an incompatible protocol.
-		if (process.platform === "darwin" && !this.watch) {
+		if (
+			(process.platform === "darwin" || process.platform === "linux") &&
+			!this.watch
+		) {
 			session.watcher = watchHubbleSync(root, this.files, notify, (error) => {
 				if (this.current !== session) return;
 				this.files.setWorkspace();

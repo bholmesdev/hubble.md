@@ -97,6 +97,7 @@
 	"build": {
 		"appId": "com.benholmes.hubblemd.desktop",
 		"productName": "Hubble",
+		"afterPack": "./scripts/pack-sync.mjs",
 		"directories": {
 			"output": "release"
 		},

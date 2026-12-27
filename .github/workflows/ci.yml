@@ -210,6 +210,13 @@ jobs:
           # Fork and Dependabot runs keep the diagram test skip.
           VITE_TLDRAW_LICENSE_KEY: ${{ env.REQUIRE_TLDRAW_LICENSE == 'true' && secrets.TLDRAW_LICENSE_KEY || '' }}
         run: pnpm --filter @hubble.md/desktop exec electron-vite build
+      - name: Check the packaged Linux daemon
+        if: matrix.shard == 1
+        working-directory: apps/desktop
+        run: |
+          pnpm exec electron-builder --linux --dir --publish never -c.electronDist=node_modules/electron/dist
+          cmp out/native/hubble-sync release/linux-unpacked/resources/native/hubble-sync
+          release/linux-unpacked/resources/native/hubble-sync --version
       - name: Run E2E tests
         env:
           ELECTRON_DISABLE_SANDBOX: "1"

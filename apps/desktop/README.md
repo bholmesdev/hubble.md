@@ -9,8 +9,9 @@ Install:
 - [Node.js](https://nodejs.org/en/download)
 - [pnpm](https://pnpm.io/installation)
 - On macOS, install Xcode Command Line Tools with `xcode-select --install` and [stable Rust](https://rustup.rs/). Desktop development and integration tests compile Hubble Sync for your Mac. For `pnpm build:desktop` and packaging, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+- On Linux x64 and arm64, install [stable Rust](https://rustup.rs/) and a C compiler for bundled SQLite (for example, `build-essential` on Ubuntu). Use a glibc system.
 
-Windows and Linux desktop builds use native file watching and need no Rust toolchain.
+Windows desktop builds use native file watching and need no Rust toolchain.
 
 ## Development
 
@@ -31,13 +32,13 @@ The debug command exposes the Electron renderer over Chrome DevTools Protocol at
 
 ## Workspace observation
 
-On macOS the Electron main process shares one Hubble Sync subscription across the sidebar, active document and embeds in the workspace. Standalone files and files opened through directory aliases keep native file watchers. A native rename listener covers sidebar aliases because Sync skips symlinks. During incomplete scans Hubble uses native watching until the index recovers. If the daemon exits, Hubble switches to native watching until the workspace reopens. Hubble keeps sidebar filtering and edit-conflict handling. Hubble Sync indexes the full folder locally, including ignored files. Hubble uses `openFolder(root, { persistent: false })`. Closing or switching workspaces releases the subscription. The last disconnect stops background observation and keeps the SQLite index, stable IDs and replay history. The next subscription scans for offline changes before delivering a snapshot.
+On macOS and Linux, the Electron main process shares one Hubble Sync subscription across the sidebar, active document and embeds in the workspace. Standalone files and files opened through directory aliases keep native file watchers. A native rename listener covers sidebar aliases because Sync skips symlinks. During incomplete scans Hubble uses native watching until the index recovers. If the daemon exits, Hubble switches to native watching until the workspace reopens. Hubble keeps sidebar filtering and edit-conflict handling. Hubble Sync indexes the full folder locally, including ignored files. Hubble uses `openFolder(root, { persistent: false })`. Closing or switching workspaces releases the subscription. The last disconnect stops background observation and keeps the SQLite index, stable IDs and replay history. The next subscription scans for offline changes before delivering a snapshot.
 
 Explicit registrations and registrations created before alpha.4 remain persistent. The daemon cannot tell which app made an older registration. Use `hubble-sync list` to check the `persistent` flag. A temporary subscription never turns off a persistent observer.
 
-The SDK connects over `ss.sock` under `HUBBLE_SYNC_STATE` (default `~/.hubble-sync`). Use a separate private state directory for testing. A missing daemon starts from the bundled binary. A running daemon must speak protocol 1 and report schema 2 and release `0.0.1-alpha.4` or later in that alpha series. On incompatibility Hubble warns and uses native watching for the session. Stop or upgrade the old daemon and reopen the workspace to retry. Windows and Linux keep native watching.
+The SDK connects over `ss.sock` under `HUBBLE_SYNC_STATE` (default `~/.hubble-sync`). Use a separate private state directory for testing. A missing daemon starts from the bundled binary. A running daemon must speak protocol 1 and report schema 2 and release `0.0.1-alpha.4` or later in that alpha series. On incompatibility Hubble warns and uses native watching for the session. Stop or upgrade the old daemon and reopen the workspace to retry. Windows keeps native watching.
 
-Desktop bundles the [workspace SDK](../../sync/sdk/) into the Electron main process. On macOS, development builds compile a host daemon and production builds compile a universal daemon. Electron Builder copies it to `Resources/native/hubble-sync` outside ASAR. Restart the dev build after changing Rust code. An already running compatible daemon continues serving its clients until stopped.
+Desktop bundles the [workspace SDK](../../sync/sdk/) into the Electron main process. Development builds compile a host daemon. Production builds use a universal macOS binary or a Linux binary for the package architecture. Electron Builder puts the executable in the app’s `native/` resources directory outside ASAR. For Linux, build on the target architecture as CI does, or install the matching Rust target, C cross-compiler and linker before cross-compiling. Restart the dev build after changing Rust code. An already running compatible daemon continues serving its clients until stopped.
 
 ## Build
 

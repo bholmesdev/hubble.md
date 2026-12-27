@@ -39,14 +39,14 @@ function bundleSync(): Plugin {
 	return {
 		name: "hubble:sync",
 		closeBundle() {
-			if (process.platform !== "darwin") return;
+			if (process.platform !== "darwin" && process.platform !== "linux") return;
 			const root = fileURLToPath(new URL(".", import.meta.url));
 			execFileSync(
 				process.execPath,
 				[
-					path.resolve(root, "../../sync/npm/mac.mjs"),
+					path.resolve(root, "../../sync/npm/native.mjs"),
 					path.resolve(root, "out/native/hubble-sync"),
-					...(process.env.NODE_ENV === "production" ? ["--universal"] : []),
+					...(process.env.NODE_ENV === "production" ? ["--release"] : []),
 				],
 				{ stdio: "inherit" },
 			);

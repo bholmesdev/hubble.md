@@ -58,7 +58,9 @@ jobs:
             bin=target/npm
           else
             node npm/pack.mjs
-            bin="target/$(rustc -vV | awk '/^host:/ {print $2}')/release"
+            bin=target/npm
+            node npm/native.mjs "$bin/hubble-sync" --release
+            "$bin/hubble-sync" --version
           fi
           mkdir -p target/release-assets
           tar -czf "target/release-assets/hubble-sync-$TARGET.tar.gz" -C "$bin" hubble-sync

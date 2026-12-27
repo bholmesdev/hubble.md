@@ -6,6 +6,10 @@ import { HubbleSync } from "@hubble-sync/client";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceSession } from "./workspaceSession";
 
+const syncTest = it.runIf(
+	process.platform === "darwin" || process.platform === "linux",
+);
+
 async function setupDaemon() {
 	const dir = await fs.mkdtemp("/tmp/hubble-sync-");
 	const root = path.join(dir, "notes");
@@ -40,7 +44,7 @@ async function setupDaemon() {
 	return { root, notify, session, client, pid, stopDaemon };
 }
 
-it.runIf(process.platform === "darwin")(
+syncTest(
 	"reuses a compatible daemon and translates workspace changes to granted paths",
 	async () => {
 		const { root, notify, session, client, pid } = await setupDaemon();
@@ -110,10 +114,10 @@ it.runIf(process.platform === "darwin")(
 		).toBe(true);
 		session.stop(reopened);
 	},
-	90000,
+	180000,
 );
 
-it.runIf(process.platform === "darwin")(
+syncTest(
 	"warns and keeps native watching when an older daemon owns the socket",
 	async () => {
 		const dir = await fs.mkdtemp("/tmp/hubble-sync-");
@@ -157,7 +161,7 @@ it.runIf(process.platform === "darwin")(
 	},
 );
 
-it.runIf(process.platform === "darwin").each(["exit", "incomplete", "alias"])(
+syncTest.each(["exit", "incomplete", "alias"])(
 	"continues delivering document edits after %s",
 	async (scenario) => {
 		const { root, notify, session, stopDaemon, client } = await setupDaemon();
@@ -223,10 +227,10 @@ it.runIf(process.platform === "darwin").each(["exit", "incomplete", "alias"])(
 			);
 		}
 	},
-	90000,
+	180000,
 );
 
-it.runIf(process.platform === "darwin")(
+syncTest(
 	"reports directory alias creation and removal to the sidebar",
 	async () => {
 		const { root, notify, session } = await setupDaemon();
@@ -254,5 +258,5 @@ it.runIf(process.platform === "darwin")(
 			);
 		}
 	},
-	90000,
+	180000,
 );

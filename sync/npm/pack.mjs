@@ -11,15 +11,9 @@ import {
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildMac } from "./mac.mjs";
+import { buildDesktop, buildRelease, platforms } from "./native.mjs";
 
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
-const platforms = {
-  "darwin-arm64": "aarch64-apple-darwin",
-  "darwin-x64": "x86_64-apple-darwin",
-  "linux-arm64": "aarch64-unknown-linux-gnu",
-  "linux-x64": "x86_64-unknown-linux-gnu",
-};
 const target = `${process.platform}-${process.arch}`;
 const triple = platforms[target];
 const host = execFileSync("rustc", ["-vV"], { encoding: "utf8" });
@@ -32,12 +26,7 @@ const sdk = JSON.parse(readFileSync("sdk/package.json", "utf8"));
 const { version, engines } = sdk;
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
 run("npm", ["--prefix", "sdk", "run", "build"]);
-run("cargo", ["build", "--locked", "--release", "--target", triple]);
-const binary = resolve(
-  process.env.CARGO_TARGET_DIR || "target",
-  triple,
-  "release/hubble-sync",
-);
+const binary = buildRelease(triple);
 if (
   execFileSync(binary, ["--version"], { encoding: "utf8" }).trim() !==
   `hubble-sync ${version}`
@@ -108,7 +97,7 @@ pack(`local/${target}`, { ...main, ...native, private: true });
 if (process.argv.includes("--universal-mac")) {
   const targets = ["darwin-arm64", "darwin-x64"];
   const universal = resolve("target/npm/hubble-sync");
-  buildMac(universal, true);
+  buildDesktop(universal, true);
   // Keep the JS import usable for cross-platform typechecks and external daemons.
   pack(
     "local/darwin-universal",
