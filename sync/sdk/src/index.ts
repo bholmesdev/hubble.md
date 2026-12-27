@@ -198,6 +198,16 @@ async function* frames<T>(
       }
     }
     throw disconnected();
+  } catch (error) {
+    // A killed Windows daemon leaves ss.pipe behind. Node then reports
+    // ENOENT for the missing pipe, which must not look like an idle exit.
+    if (
+      process.platform === "win32" &&
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+    ) {
+      throw Object.assign(error as Error, { code: "ECONNREFUSED" });
+    }
+    throw error;
   } finally {
     socket.destroy();
   }
