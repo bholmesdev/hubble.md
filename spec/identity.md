@@ -20,6 +20,7 @@ A slot means a surviving parent directory and a normalized filename. Renaming th
 | Law | Predicate | Guarantee |
 | --- | --- | --- |
 | F01 | UniqueIds | Exactly one positive logical ID per indexed object, distinct among live objects. |
+| F02–F06 | ValidTree | Unique slots, valid kinds, parent integrity, acyclic ancestry and root reachability. |
 | F07–F10 | Continuity | A surviving native key keeps its ID through edits, moves, renames, swaps and ancestor moves. |
 | F11 | CopyIsNew | Copying a surviving file into a previously empty slot allocates a fresh ID even with identical contents. |
 | F12 | SlotContinuity | Different keys share a logical ID across observations exactly when an unmatched file replaces another unmatched file in its slot. |

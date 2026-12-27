@@ -128,6 +128,18 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* State invariants and independent checks of committed transitions.
+RECURSIVE ReachesRoot(_, _, _)
+ReachesRoot(tree, k, seen) ==
+    IF k = 0 THEN TRUE
+    ELSE IF k \in seen \/ k \notin Keys(tree) THEN FALSE
+    ELSE ReachesRoot(tree, At(tree,k).parent, seen \cup {k})
+
+ValidTree ==
+    \A x \in base :
+        /\ x.kind \in Kinds /\ x.parent \in Dirs(base)
+        /\ ReachesRoot(base, x.key, {})
+        /\ \A y \in base : SameSlot(x,y) => x = y
+
 UniqueIds ==
     /\ DOMAIN ids = Keys(base)
     /\ \A k \in DOMAIN ids : ids[k] \in 1..high
