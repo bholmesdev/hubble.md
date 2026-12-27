@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createConnection, Socket } from "node:net";
 import { homedir } from "node:os";
@@ -120,6 +120,7 @@ function retryable(error: unknown) {
     "EPIPE",
     "ETIMEDOUT",
     "ERR_STREAM_PREMATURE_CLOSE",
+    "EBUSY",
   ].includes((error as NodeJS.ErrnoException)?.code ?? "");
 }
 
@@ -136,13 +137,20 @@ async function* frames<T>(
 ): AsyncGenerator<T> {
   signal.throwIfAborted();
   const info = await stat(state);
-  if (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) {
+  if (
+    process.platform !== "win32" &&
+    (info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)
+  ) {
     throw new ProtocolError(
       "Expected a private Hubble Sync state directory owned by this user",
     );
   }
   signal.throwIfAborted();
-  const socket = createConnection({ path: join(state, "ss.sock"), signal });
+  const endpoint =
+    process.platform === "win32"
+      ? readFileSync(join(state, "ss.pipe"), "utf8").trim()
+      : join(state, "ss.sock");
+  const socket = createConnection({ path: endpoint, signal });
   socket.setEncoding("utf8");
   // The daemon sends a blank line every five seconds to idle subscribers.
   socket.setTimeout(command.op === "watch" ? 30_000 : 120_000, () =>
@@ -265,7 +273,7 @@ export class HubbleSync {
     } catch (error) {
       if (
         !binary ||
-        !["ENOENT", "ECONNREFUSED"].includes(
+        !["ENOENT", "ECONNREFUSED", "EBUSY"].includes(
           (error as NodeJS.ErrnoException).code ?? "",
         )
       )
@@ -277,6 +285,7 @@ export class HubbleSync {
         {
           detached: true,
           stdio: this.owner ? ["pipe", "ignore", "ignore"] : "ignore",
+          windowsHide: true,
           env: {
             ...process.env,
             HUBBLE_SYNC_OWNER_PIPE: this.owner ? "1" : undefined,

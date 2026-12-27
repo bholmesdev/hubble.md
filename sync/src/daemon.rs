@@ -1,25 +1,33 @@
-//! Protocol v1 uses a single request per Unix stream. A watch request keeps
+//! Protocol v1 uses a single request per local stream. A watch request keeps
 //! its stream open. Every successful frame contains an existing CLI value.
 use crate::{Command, observer::Worker};
 use anyhow::{Context, Result, bail, ensure};
 use hubble_sync::store::{Folder, SCHEMA_VERSION, Store};
+#[cfg(unix)]
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::io::ErrorKind;
 use std::{
     collections::HashMap,
-    fs::{self, File, Permissions},
-    io::{BufRead, BufReader, ErrorKind, Read, Write},
-    os::unix::{
-        fs::{FileTypeExt, MetadataExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
-    },
+    fs::{self, File},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc::RecvTimeoutError},
     time::Duration,
 };
 
+#[cfg(unix)]
+use std::os::unix::{
+    fs::{FileTypeExt, MetadataExt, PermissionsExt},
+    net::{UnixListener, UnixStream},
+};
+
+#[cfg(unix)]
 const SOCKET: &str = "ss.sock";
+#[cfg(windows)]
+const PIPE_FILE: &str = "ss.pipe";
 const VERSION: u8 = 1;
 const RELEASE: &str = env!("CARGO_PKG_VERSION");
 
@@ -87,7 +95,7 @@ impl Service {
         result
     }
 
-    fn request(&self, command: Command, stream: &mut UnixStream) -> Result<()> {
+    fn request<S: Read + Write>(&self, command: Command, stream: &mut S) -> Result<()> {
         let db = Store::open(&self.state)?;
         let reply = match command {
             Command::Daemon { .. } => bail!("daemon already running"),
@@ -205,7 +213,7 @@ impl Service {
     }
 }
 
-fn send(stream: &mut UnixStream, value: &Value) -> Result<()> {
+fn send(stream: &mut impl Write, value: &Value) -> Result<()> {
     #[derive(Serialize)]
     struct Response<'a> {
         version: u8,
@@ -223,17 +231,34 @@ fn send(stream: &mut UnixStream, value: &Value) -> Result<()> {
     Ok(stream.write_all(&frame)?)
 }
 
-fn handle(service: &Service, stream: &mut UnixStream) -> Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+fn read_frame(stream: &mut impl Read) -> Result<Vec<u8>> {
     let mut frame = Vec::new();
     BufReader::new(stream.take(65536)).read_until(b'\n', &mut frame)?;
     ensure!(frame.ends_with(b"\n"), "invalid or oversized frame");
+    Ok(frame)
+}
+
+fn handle<S: Read + Write>(service: &Service, stream: &mut S) -> Result<()> {
+    let frame = read_frame(stream)?;
     let request: Request = serde_json::from_slice(&frame)?;
     ensure!(request.version == VERSION, "unsupported protocol version");
     service.request(request.command, stream)
 }
 
+#[cfg(windows)]
+fn serve<S: Read + Write + Send + 'static>(service: Arc<Service>, mut stream: S) {
+    std::thread::spawn(move || {
+        if let Err(error) = handle(&service, &mut stream) {
+            let _ = writeln!(
+                stream,
+                "{}",
+                json!({"version":VERSION,"error":error.to_string()})
+            );
+        }
+    });
+}
+
+#[cfg(unix)]
 fn private(state: &Path) -> Result<()> {
     let m = fs::metadata(state)?;
     ensure!(
@@ -243,6 +268,7 @@ fn private(state: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 pub fn run(state: PathBuf, interval: u64) -> Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     let seconds = std::env::var("HUBBLE_SYNC_IDLE_TIMEOUT_SECS")
@@ -284,7 +310,7 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
     }
     let listener = UnixListener::bind(&socket)?;
     listener.set_nonblocking(true)?;
-    fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
+    fs::set_permissions(&socket, PermissionsExt::from_mode(0o600))?;
     eprintln!("Hubble Sync listening on {}", socket.display());
     // A completed request can release the last temporary observer. Wake the
     // accept loop then, rather than polling for idle workers in the background.
@@ -328,6 +354,8 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
         let mut stream = match listener.accept() {
             Ok((s, _)) => {
                 s.set_nonblocking(false)?;
+                s.set_read_timeout(Some(Duration::from_secs(5)))?;
+                s.set_write_timeout(Some(Duration::from_secs(15)))?;
                 s
             }
             // Give a connection queued at the deadline priority over shutdown.
@@ -364,20 +392,359 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
     }
 }
 
-/// Do not retry a mutation locally after a lost response.
-pub fn forward(state: &Path, command: &Command) -> Result<bool> {
+#[cfg(unix)]
+fn connect(state: &Path) -> Result<Option<UnixStream>> {
     let path = state.join(SOCKET);
     if !path.exists() {
-        return Ok(false);
+        return Ok(None);
     }
-    private(state)?;
-    let mut stream = match UnixStream::connect(path) {
-        Ok(s) => s,
+    match UnixStream::connect(path) {
+        Ok(s) => Ok(Some(s)),
         Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::NotFound) => {
-            return Ok(false);
+            Ok(None)
         }
-        Err(e) => return Err(e.into()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::{
+        ffi::OsString,
+        os::windows::{
+            ffi::{OsStrExt, OsStringExt},
+            io::{FromRawHandle, RawHandle},
+        },
+        ptr,
     };
+    use windows_sys::Win32::{
+        Foundation::{
+            CloseHandle, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
+            HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+        },
+        Security::{
+            Authorization::{
+                ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
+                ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW,
+                SE_FILE_OBJECT,
+            },
+            DACL_SECURITY_INFORMATION, GetTokenInformation, OWNER_SECURITY_INFORMATION,
+            PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        },
+        Storage::FileSystem::{
+            CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+        },
+        System::{
+            Pipes::{
+                ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
+            },
+            Threading::{GetCurrentProcess, OpenProcessToken},
+        },
+    };
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn wide_path(path: &Path) -> Vec<u16> {
+        let mut encoded: Vec<u16> = path.as_os_str().encode_wide().collect();
+        encoded.push(0);
+        encoded
+    }
+
+    fn user_sid() -> Result<String> {
+        unsafe {
+            let mut token = ptr::null_mut();
+            ensure!(
+                OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) != 0,
+                "could not read the current user token"
+            );
+            let mut needed = 0u32;
+            GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut needed);
+            let mut buffer = vec![0u8; needed as usize];
+            let ok = GetTokenInformation(
+                token,
+                TokenUser,
+                buffer.as_mut_ptr() as *mut _,
+                needed,
+                &mut needed,
+            );
+            CloseHandle(token);
+            ensure!(ok != 0, "could not read the current user SID");
+            let user = &*(buffer.as_ptr() as *const TOKEN_USER);
+            let mut sid = ptr::null_mut();
+            ensure!(
+                ConvertSidToStringSidW(user.User.Sid, &mut sid) != 0,
+                "could not format the current user SID"
+            );
+            let mut len = 0;
+            while *sid.add(len) != 0 {
+                len += 1;
+            }
+            let text = OsString::from_wide(std::slice::from_raw_parts(sid, len))
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("expected Unicode SID"))?;
+            LocalFree(sid as _);
+            Ok(text)
+        }
+    }
+
+    fn descriptor(sddl: &str) -> Result<PSECURITY_DESCRIPTOR> {
+        let mut sd = ptr::null_mut();
+        let text = wide(sddl);
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                text.as_ptr(),
+                1,
+                &mut sd,
+                ptr::null_mut(),
+            )
+        };
+        ensure!(ok != 0, "could not build a private Windows ACL");
+        Ok(sd)
+    }
+
+    pub fn restrict(path: &Path) -> Result<()> {
+        let sid = user_sid()?;
+        let sd = descriptor(&format!("D:P(A;OICI;FA;;;{sid})"))?;
+        let name = wide_path(path);
+        let ok = unsafe {
+            windows_sys::Win32::Security::SetFileSecurityW(
+                name.as_ptr(),
+                DACL_SECURITY_INFORMATION
+                    | windows_sys::Win32::Security::PROTECTED_DACL_SECURITY_INFORMATION,
+                sd,
+            )
+        };
+        unsafe { LocalFree(sd as _) };
+        ensure!(ok != 0, "could not make the state directory private");
+        Ok(())
+    }
+
+    pub fn private(state: &Path) -> Result<()> {
+        let sid = user_sid()?;
+        let name = wide_path(state);
+        let mut owner = ptr::null_mut();
+        let mut sd = ptr::null_mut();
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                name.as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut sd,
+            )
+        };
+        ensure!(status == 0, "could not read state directory access");
+        let mut owner_text = ptr::null_mut();
+        let owner_ok = unsafe { ConvertSidToStringSidW(owner, &mut owner_text) };
+        let owner_sid = if owner_ok != 0 {
+            let mut len = 0;
+            unsafe {
+                while *owner_text.add(len) != 0 {
+                    len += 1;
+                }
+            }
+            let text = OsString::from_wide(unsafe { std::slice::from_raw_parts(owner_text, len) })
+                .into_string()
+                .unwrap_or_default();
+            unsafe { LocalFree(owner_text as _) };
+            text
+        } else {
+            String::new()
+        };
+        let mut sddl = ptr::null_mut();
+        let converted = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                1,
+                DACL_SECURITY_INFORMATION,
+                &mut sddl,
+                ptr::null_mut(),
+            )
+        };
+        let acl = if converted != 0 {
+            let mut len = 0;
+            unsafe {
+                while *sddl.add(len) != 0 {
+                    len += 1;
+                }
+            }
+            let text = OsString::from_wide(unsafe { std::slice::from_raw_parts(sddl, len) })
+                .into_string()
+                .unwrap_or_default();
+            unsafe { LocalFree(sddl as _) };
+            text
+        } else {
+            String::new()
+        };
+        unsafe { LocalFree(sd as _) };
+        ensure!(
+            owner_sid == sid
+                && !acl.contains(";;;WD)")
+                && !acl.contains(";;;AU)")
+                && !acl.contains(";;;BU)"),
+            "daemon requires a private state directory owned by the current user"
+        );
+        Ok(())
+    }
+
+    fn pipe_name(state: &Path) -> Result<String> {
+        // Named pipes are machine-wide. Hash the canonical state path so two
+        // daemons never share a pipe, and fold case because NTFS paths do.
+        let canonical = state.canonicalize()?;
+        let digest = blake3::hash(canonical.to_string_lossy().to_lowercase().as_bytes());
+        Ok(format!(r"\\.\pipe\hubble-sync-{}", &digest.to_hex()[..16]))
+    }
+
+    fn pipe_attrs() -> Result<(SECURITY_ATTRIBUTES, PSECURITY_DESCRIPTOR)> {
+        let sid = user_sid()?;
+        let sd = descriptor(&format!("D:P(A;;GA;;;{sid})"))?;
+        Ok((
+            SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: sd,
+                bInheritHandle: 0,
+            },
+            sd,
+        ))
+    }
+
+    fn create_pipe(name: &str, first: bool) -> Result<File> {
+        let (attrs, sd) = pipe_attrs()?;
+        let mut mode = PIPE_ACCESS_DUPLEX;
+        if first {
+            mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+        }
+        let handle = unsafe {
+            CreateNamedPipeW(
+                wide(name).as_ptr(),
+                mode,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_UNLIMITED_INSTANCES,
+                65536,
+                65536,
+                0,
+                &attrs,
+            )
+        };
+        unsafe { LocalFree(sd as _) };
+        ensure!(
+            handle != INVALID_HANDLE_VALUE && !handle.is_null(),
+            "could not create the Hubble Sync named pipe"
+        );
+        Ok(unsafe { File::from_raw_handle(handle as RawHandle) })
+    }
+
+    pub fn run(state: PathBuf, interval: u64) -> Result<()> {
+        fs::create_dir_all(&state)?;
+        restrict(&state)?;
+        private(&state)?;
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(state.join("daemon.lock"))?;
+        lock.try_lock()
+            .context("another daemon owns this state directory")?;
+        let db = Store::open(&state)?;
+        let service = Arc::new(Service::new(state.clone(), interval));
+        for folder in db.list()?.into_iter().filter(|f| f.persistent) {
+            service.with_worker(&db, &folder.id, |worker| {
+                worker.wake();
+                Ok(())
+            })?;
+        }
+        let name = pipe_name(&state)?;
+        fs::write(state.join(PIPE_FILE), &name)?;
+        restrict(&state.join(PIPE_FILE))?;
+        eprintln!("Hubble Sync listening on {name}");
+        let mut first = true;
+        loop {
+            let pipe = create_pipe(&name, first)?;
+            first = false;
+            let handle = std::os::windows::io::AsRawHandle::as_raw_handle(&pipe) as HANDLE;
+            let connected = unsafe { ConnectNamedPipe(handle, ptr::null_mut()) };
+            if connected == 0 {
+                let code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+                if code != ERROR_PIPE_CONNECTED {
+                    eprintln!("Accept failed: {code}");
+                    continue;
+                }
+            }
+            if Arc::strong_count(&service) > 128 {
+                continue;
+            }
+            serve(service.clone(), pipe);
+        }
+    }
+
+    pub fn connect(state: &Path) -> Result<Option<File>> {
+        let marker = state.join(PIPE_FILE);
+        if !marker.exists() {
+            return Ok(None);
+        }
+        let name = fs::read_to_string(&marker)?.trim().to_owned();
+        let wide_name = wide(&name);
+        for _ in 0..20 {
+            let handle = unsafe {
+                CreateFileW(
+                    wide_name.as_ptr(),
+                    GENERIC_READ | GENERIC_WRITE,
+                    0,
+                    ptr::null(),
+                    OPEN_EXISTING,
+                    0,
+                    ptr::null_mut(),
+                )
+            };
+            if handle != INVALID_HANDLE_VALUE && !handle.is_null() {
+                return Ok(Some(unsafe { File::from_raw_handle(handle as RawHandle) }));
+            }
+            let code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+            if code == ERROR_PIPE_BUSY {
+                unsafe { WaitNamedPipeW(wide_name.as_ptr(), 200) };
+                continue;
+            }
+            if matches!(
+                code,
+                windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND
+                    | windows_sys::Win32::Foundation::ERROR_PIPE_NOT_CONNECTED
+            ) {
+                return Ok(None);
+            }
+            return Err(std::io::Error::from_raw_os_error(code as i32).into());
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(windows)]
+fn private(state: &Path) -> Result<()> {
+    win::private(state)
+}
+
+#[cfg(windows)]
+pub fn run(state: PathBuf, interval: u64) -> Result<()> {
+    win::run(state, interval)
+}
+
+#[cfg(windows)]
+fn connect(state: &Path) -> Result<Option<File>> {
+    win::connect(state)
+}
+
+/// Do not retry a mutation locally after a lost response.
+pub fn forward(state: &Path, command: &Command) -> Result<bool> {
+    let Some(mut stream) = connect(state)? else {
+        return Ok(false);
+    };
+    private(state)?;
     writeln!(stream, "{}", json!({"version":VERSION,"command":command}))?;
     let mut received = false;
     let mut finished = false;

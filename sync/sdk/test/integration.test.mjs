@@ -22,8 +22,17 @@ import {
 } from "../dist/index.js";
 
 const binary = fileURLToPath(
-  new URL("../../target/debug/hubble", import.meta.url),
+  new URL(
+    `../../target/debug/hubble${process.platform === "win32" ? ".exe" : ""}`,
+    import.meta.url,
+  ),
 );
+
+async function endpoint(stateDir) {
+  return process.platform === "win32"
+    ? (await readFile(join(stateDir, "ss.pipe"), "utf8")).trim()
+    : join(stateDir, "ss.sock");
+}
 const options = { timeout: 20000 };
 
 test("the Hubble CLI, Desktop and SDK ship the same version", async () => {
@@ -82,7 +91,11 @@ test(
       schema: 2,
       release: (await client.status()).release,
     });
-    assert.equal((await stat(join(stateDir, "ss.sock"))).mode & 0o777, 0o600);
+    if (process.platform === "win32") {
+      assert.match(await endpoint(stateDir), /^\\\\\.\\pipe\\hubble-sync-/);
+    } else {
+      assert.equal((await stat(join(stateDir, "ss.sock"))).mode & 0o777, 0o600);
+    }
     assert.throws(
       () =>
         execFileSync(binary, ["--state", stateDir, "daemon"], {
@@ -207,19 +220,21 @@ test(
   async (t) => {
     const { stateDir } = await setup(t);
     const { createConnection } = await import("node:net");
-    const socket = createConnection(join(stateDir, "ss.sock"));
+    const socket = createConnection(await endpoint(stateDir));
     socket.write(
       `${JSON.stringify({ version: 2, command: { op: "list" } })}\n`,
     );
     let text = "";
     for await (const data of socket) text += data;
     assert.match(JSON.parse(text).error, /unsupported protocol/);
-    const { chmod } = await import("node:fs/promises");
-    await chmod(stateDir, 0o755);
-    try {
-      await assert.rejects(HubbleSync.connect({ stateDir }), ProtocolError);
-    } finally {
-      await chmod(stateDir, 0o700);
+    if (process.platform !== "win32") {
+      const { chmod } = await import("node:fs/promises");
+      await chmod(stateDir, 0o755);
+      try {
+        await assert.rejects(HubbleSync.connect({ stateDir }), ProtocolError);
+      } finally {
+        await chmod(stateDir, 0o700);
+      }
     }
   },
 );
@@ -241,7 +256,12 @@ test("rejects old releases, unversioned daemons and incompatible schemas before 
       socket.end(`${JSON.stringify({ ...info, result: info })}\n`);
     }),
   );
-  await new Promise((resolve) => server.listen(join(dir, "ss.sock"), resolve));
+  const pipe =
+    process.platform === "win32"
+      ? `\\\\.\\pipe\\hubble-sync-test-${process.pid}`
+      : join(dir, "ss.sock");
+  if (process.platform === "win32") await writeFile(join(dir, "ss.pipe"), pipe);
+  await new Promise((resolve) => server.listen(pipe, resolve));
   t.after(async () => {
     server.close();
     await rm(dir, { recursive: true, force: true });
@@ -374,9 +394,9 @@ test(
   "CLI and SDK select the same state before and after the rename",
   options,
   async (t) => {
-    const home = await mkdtemp("/tmp/hubble-home-");
+    const home = await mkdtemp(join(tmpdir(), "hubble-home-"));
     t.after(() => rm(home, { recursive: true, force: true }));
-    const env = { ...process.env, HOME: home };
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
     delete env.SIMPLE_SYNC_STATE;
     delete env.HUBBLE_SYNC_STATE;
     const current = join(home, ".hubble-sync");
@@ -408,12 +428,12 @@ test(
           { cwd: new URL("../", import.meta.url), env, encoding: "utf8" },
         ),
       );
-    await mkdir(legacy, { mode: 0o700 });
+    await mkdir(legacy, { recursive: true, mode: 0o700 });
     const folder = cli("add", root);
     const [chosen, folders] = sdk();
     assert.equal(chosen, legacy);
     assert.equal(folders[0].id, folder.id);
-    await mkdir(current, { mode: 0o700 });
+    await mkdir(current, { recursive: true, mode: 0o700 });
     assert.deepEqual(cli("list"), []);
     assert.deepEqual(sdk(), [current, []]);
     env.SIMPLE_SYNC_STATE = legacy;

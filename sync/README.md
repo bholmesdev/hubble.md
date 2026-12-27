@@ -20,13 +20,13 @@ Run the commands below from `sync/`. The CLI needs only Rust and a C compiler. B
 
 ## Upgrading and releasing
 
-Update shell commands from `hubble-sync` to `hubble`. The state directory, `HUBBLE_SYNC_STATE`, and `ss.sock` stay the same. The CLI and SDK still recognize `SIMPLE_SYNC_STATE` and an existing `~/.simple-sync` when no newer location is set. Stop any old alpha daemon before connecting the current SDK.
+Update shell commands from `hubble-sync` to `hubble`. The state directory, `HUBBLE_SYNC_STATE`, and `ss.sock` stay the same. The CLI and SDK still recognize `SIMPLE_SYNC_STATE` and an existing `~/.simple-sync` when no newer location is set. Stop any old alpha daemon before connecting the current SDK. Unix protocol v1 still uses `ss.sock`. Windows writes the per-user named pipe in `ss.pipe`.
 
 Run `pnpm release:desktop` from the repository root to release Hubble. The [release workflow](../.github/workflows/desktop-release.yml) publishes the CLI from each packaged app alongside Desktop under the same `desktop-v*` tag. Desktop, the Rust crate and the SDK share a version. IPC and SQLite schema versions remain independent.
 
 ## Try it
 
-Build on macOS or Linux with a recent stable Rust toolchain and a C compiler for bundled SQLite. Tested on macOS with Rust 1.93. SQLite state defaults to `~/.hubble-sync`. Set `HUBBLE_SYNC_STATE` or pass `--state` to choose a private directory outside all watched Folders.
+Build on macOS, Linux, or Windows x64 with a recent stable Rust toolchain and a C compiler for bundled SQLite. Tested on macOS with Rust 1.93. SQLite state defaults to `~/.hubble-sync` (`%USERPROFILE%\.hubble-sync` on Windows). Set `HUBBLE_SYNC_STATE` or pass `--state` to choose a private directory outside all watched Folders.
 
 ```sh
 cargo build --release --locked
@@ -51,7 +51,7 @@ An SDK-launched daemon exits after 60 idle seconds. An SDK owner can release the
 
 Run `hubble daemon` in a dedicated terminal. Use the same state directory across terminals. Run `hubble daemon-status` to check its PID, protocol version and observer count. The daemon restarts persistent observers at startup. Temporary SDK subscriptions share an observer until the last disconnect. Dormant folders keep their SQLite index and replay history. The next subscription rescans the folder. CLI `add` and older registrations are persistent. Use Ctrl-C in its terminal to stop it. An app may also launch the binary in the background as described in the [SDK guide](sdk/README.md). For a detached daemon use SIGTERM with the PID from daemon-status. A new instance replaces a leftover socket after acquiring the process lock.
 
-The state directory must be owned by the current user and private (0700). The socket is local to this Unix account. Any process with access to it can use the entire API, including forgetting a registration. Do not expose it to untrusted web content.
+On Unix the state directory must be owned by the current user and private (0700). The socket is local to this Unix account. On Windows the daemon restricts the state directory and named pipe to the current user and rejects remote pipe clients. Any process with access to the local endpoint can use the entire API, including forgetting a registration. Do not expose it to untrusted web content.
 
 ## Commands
 
