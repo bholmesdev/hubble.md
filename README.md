@@ -2,6 +2,10 @@
 
 Observe local folders from a terminal or an application. The Rust CLI keeps a SQLite index outside the working tree and emits replayable JSON batches for changes it observes. The shared daemon runs one observer per registered Folder for multiple CLI and [TypeScript SDK](sdk/README.md) clients. This release covers **local observation only**. Vaults, encryption and network transfer are outside this milestone.
 
+## Versioning
+
+The Rust CLI and TypeScript SDK share the same `0.0.1-alpha.X` version. Increment X for each alpha release, starting at 1. The IPC protocol has its own version.
+
 ## Try it
 
 Build on macOS or Linux with a recent stable Rust toolchain and a C compiler for bundled SQLite. Tested on macOS with Rust 1.93. SQLite state defaults to `~/.simple-sync`. Set `SIMPLE_SYNC_STATE` or pass `--state` to choose a private directory outside all watched Folders.
