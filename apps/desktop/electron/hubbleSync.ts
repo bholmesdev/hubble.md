@@ -1,10 +1,11 @@
-import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { type FolderInfo, FolderView, HubbleSync } from "@hubble-sync/client";
+import chokidar from "chokidar";
 import type { WorkspaceWatchEvent } from "../src/desktopApi/types";
 import type { FileSubscriptions } from "./fileSubscriptions";
 import { ignoreConfigFiles, isIgnoredWorkspacePath } from "./workspaceSidebar";
 import {
+	createPathCoalescer,
 	normalizeEventPath,
 	type WatchHandle,
 	watchWorkspace,
@@ -30,7 +31,7 @@ export function watchHubbleSync(
 			},
 		});
 		let status: FolderInfo["status"] | undefined;
-		const hints = watchSidebarHints(root, () => status, notify, signal);
+		let hints: WatchHandle | null = null;
 		try {
 			if (signal.aborted) return;
 			const folder = await client.openFolder(root, { persistent: false });
@@ -49,9 +50,20 @@ export function watchHubbleSync(
 					update.type === "batch" ? view?.apply(update) : undefined;
 				const previousStatus = status;
 				status = update.folder.status;
-				if (status === "incomplete" && previousStatus !== status) {
-					files.setWorkspace();
-					notify({ kind: "refresh" });
+				if (status !== previousStatus) {
+					hints?.close();
+					hints = null;
+					if (status === "available" && view) {
+						hints = watchAliases(root, view.root, notify);
+					} else if (status === "incomplete") {
+						files.setWorkspace();
+						hints = watchWorkspace(
+							root,
+							(paths) => notify({ kind: "paths", paths }),
+							() => notify({ kind: "refresh" }),
+						);
+						notify({ kind: "refresh" });
+					}
 				}
 				if (status !== "available") {
 					if (!paused)
@@ -96,7 +108,6 @@ export function watchHubbleSync(
 				else if (sidebar.size) notify({ kind: "paths", paths: [...sidebar] });
 			}
 		} finally {
-			status = undefined;
 			hints?.close();
 			client.close();
 		}
@@ -107,41 +118,35 @@ export function watchHubbleSync(
 	return { close: () => controller.abort() };
 }
 
-function watchSidebarHints(
+// Sync excludes links. Node's recursive Linux watcher follows their targets
+// and can miss unlink events, so watch directory entries without following links.
+function watchAliases(
 	root: string,
-	status: () => FolderInfo["status"] | undefined,
+	canonicalRoot: string,
 	notify: (event: WorkspaceWatchEvent) => void,
-	signal: AbortSignal,
-) {
-	// Sync excludes links, but the sidebar shows in-folder directory aliases.
-	// A removed link is indistinguishable from any other missing path.
-	return watchWorkspace(
-		root,
-		(paths) => {
-			if (status() === "incomplete") {
-				notify({ kind: "paths", paths });
-				return;
-			}
-			if (status() !== "available") return;
-			const visible = paths.filter((file) => !isIgnoredWorkspacePath(file));
-			if (visible.length > 100) {
-				notify({ kind: "refresh" });
-				return;
-			}
-			void Promise.all(
-				visible.map(async (file) => {
-					const stat = await lstat(file).catch(() => undefined);
-					return !stat || stat.isSymbolicLink();
-				}),
-			).then((include) => {
-				if (signal.aborted || status() !== "available") return;
-				const links = visible.filter((_, i) => include[i]);
-				if (links.length) notify({ kind: "paths", paths: links });
-			});
-		},
-		() => {
-			if (status() === "available" || status() === "incomplete")
-				notify({ kind: "refresh" });
-		},
+): WatchHandle {
+	const pending = createPathCoalescer((paths) =>
+		notify(paths.length > 100 ? { kind: "refresh" } : { kind: "paths", paths }),
 	);
+	const watcher = chokidar.watch(canonicalRoot, {
+		followSymlinks: false,
+		ignoreInitial: true,
+		ignored: (file, stat) =>
+			stat?.isFile() === true ||
+			isIgnoredWorkspacePath(path.relative(canonicalRoot, file)),
+	});
+	watcher.on("all", (event, file) => {
+		if (event === "addDir" || event === "unlinkDir") return;
+		const alias = normalizeEventPath(root, path.relative(canonicalRoot, file));
+		if (alias) pending.add(alias);
+	});
+	watcher.on("error", (error) =>
+		console.error("Sidebar alias watcher failed:", error),
+	);
+	return {
+		close() {
+			pending.close();
+			void watcher.close();
+		},
+	};
 }
