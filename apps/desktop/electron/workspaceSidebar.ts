@@ -372,8 +372,13 @@ async function hasExternalSymlink(
 	return false;
 }
 
-export function matchesGlob(relativePath: string, glob: string): boolean {
-	if (glob === "" || glob === "**" || glob === "**/*") return true;
+const GLOB_REGEX_META = /[|\\{}()[\]^$+?.]/;
+const MAX_GLOB_CACHE_SIZE = 128;
+const globRegexCache = new Map<string, RegExp>();
+
+function compileGlob(glob: string): RegExp {
+	const cached = globRegexCache.get(glob);
+	if (cached) return cached;
 	let source = "";
 	for (let index = 0; index < glob.length; index += 1) {
 		const char = glob[index];
@@ -388,10 +393,21 @@ export function matchesGlob(relativePath: string, glob: string): boolean {
 		} else if (char === "*") {
 			source += "[^/]*";
 		} else {
-			source += char.replace(/[|\\{}()[\]^$+?.]/g, "\\$&");
+			source += GLOB_REGEX_META.test(char) ? `\\${char}` : char;
 		}
 	}
-	return new RegExp(`^${source}$`).test(relativePath);
+	const compiled = new RegExp(`^${source}$`);
+	if (globRegexCache.size >= MAX_GLOB_CACHE_SIZE) {
+		const oldest = globRegexCache.keys().next().value;
+		if (oldest !== undefined) globRegexCache.delete(oldest);
+	}
+	globRegexCache.set(glob, compiled);
+	return compiled;
+}
+
+export function matchesGlob(relativePath: string, glob: string): boolean {
+	if (glob === "" || glob === "**" || glob === "**/*") return true;
+	return compileGlob(glob).test(relativePath);
 }
 
 function toPosixPath(input: string): string {
