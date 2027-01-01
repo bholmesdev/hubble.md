@@ -52,13 +52,13 @@ This creates a production desktop bundle under `apps/desktop/release/`. For the 
 
 ## Repository structure
 
-[Hubble Sync](./sync/README.md) is a standalone folder observer with its own Rust CLI, daemon, TypeScript SDK and [release workflow](./.github/workflows/sync.yml). You can build it from `sync/` without installing Hubble Desktop.
+[Hubble Sync](./sync/README.md) powers local folder observation. Hubble Desktop bundles the `hubble` CLI on macOS and Linux. The same [release](https://github.com/bholmesdev/hubble.md/releases) includes standalone CLI downloads for headless use. The [TypeScript SDK](./sync/sdk/README.md) lets other apps subscribe to changes.
 
 This repo is a pnpm workspace:
 
 ```text
 .
-├── sync         # Hubble Sync CLI, SDK, packaging and TLA+ models
+├── sync         # Hubble CLI, Sync engine, SDK and TLA+ models
 ├── apps
 │   ├── desktop  # Electron desktop app (the main Hubble app)
 │   ├── web      # Astro landing page (hubble.md homepage)

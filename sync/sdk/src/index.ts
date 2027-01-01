@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { createConnection } from "node:net";
+import { createConnection, Socket } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -28,6 +28,7 @@ export interface FolderNode {
   name: string;
   kind: "file" | "directory";
   size: number;
+  /** Null for directories and cloud files whose content is unavailable locally. */
   digest: string | null;
 }
 
@@ -51,7 +52,44 @@ export type Update =
   | ({ type: "snapshot" } & Snapshot)
   | ({ type: "batch"; folder: FolderInfo } & Batch);
 
+/** Share one owner across the app's connections and release it at quit. */
+export class DaemonOwner {
+  private readonly children = new Set<ChildProcess>();
+  private released = false;
+  get closed() {
+    return this.released;
+  }
+
+  /** @internal */
+  track(child: ChildProcess) {
+    if (child.stdin instanceof Socket) child.stdin.unref();
+    this.children.add(child);
+    child.once("close", () => this.children.delete(child));
+  }
+
+  /** Returns immediately if no helper was launched. Shared helpers may outlive the app. */
+  release(): Promise<void> | undefined {
+    this.released = true;
+    if (!this.children.size) return;
+    return new Promise<void>((resolve) => {
+      // Keep Node alive until the last unref'ed child closes or the grace
+      // period expires for a daemon that other clients still need.
+      const timer = setTimeout(resolve, 3000);
+      for (const child of this.children) {
+        child.once("close", () => {
+          if (this.children.size === 0) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+        child.stdin?.destroy();
+      }
+    });
+  }
+}
+
 export interface ConnectOptions {
+  owner?: DaemonOwner;
   stateDir?: string;
   /** Explicitly opt into launching a trusted bundled executable when absent. */
   binary?: string | (() => string);
@@ -114,14 +152,21 @@ async function* frames<T>(
   );
   try {
     socket.write(`${JSON.stringify({ version: 1, command })}\n`);
-    let pending = "";
+    // A large Folder snapshot spans thousands of chunks. Search only the
+    // incoming chunk for delimiters and join a complete frame once.
+    const pending: string[] = [];
     for await (const chunk of socket) {
-      pending += chunk;
+      let start = 0;
       while (true) {
-        const end = pending.indexOf("\n");
-        if (end < 0) break;
-        const line = pending.slice(0, end);
-        pending = pending.slice(end + 1);
+        const end = chunk.indexOf("\n", start);
+        if (end < 0) {
+          if (start < chunk.length) pending.push(chunk.slice(start));
+          break;
+        }
+        pending.push(chunk.slice(start, end));
+        const line = pending.join("");
+        pending.length = 0;
+        start = end + 1;
         if (!line) continue;
         const msg = JSON.parse(line);
         if (msg.version !== 1)
@@ -130,10 +175,14 @@ async function* frames<T>(
           );
         if (msg.error) throw new ProtocolError(msg.error);
         // A new daemon may own the socket when a subscription reconnects.
-        const alpha = /^0\.0\.1-alpha\.([1-9]\d*)$/.exec(msg.release);
-        if (!alpha || Number(alpha[1]) < 4 || msg.schema !== 2)
+        // Pre-unification alpha daemons can hydrate cloud files on macOS.
+        if (
+          typeof msg.release !== "string" ||
+          !/^\d+\.\d+\.\d+$/.test(msg.release) ||
+          msg.schema !== 2
+        )
           throw new ProtocolError(
-            `Incompatible Hubble Sync daemon (release ${msg.release ?? "unknown"}, schema ${msg.schema ?? "unknown"}). Update and restart Hubble Sync. Expected 0.0.1-alpha.4 or later in this alpha series with schema 2.`,
+            `Incompatible Hubble Sync daemon (release ${msg.release ?? "unknown"}, schema ${msg.schema ?? "unknown"}). Update and restart Hubble. Expected a Hubble release with schema 2.`,
           );
         if (!("result" in msg))
           throw new ProtocolError("Malformed Hubble Sync response");
@@ -165,6 +214,7 @@ export class HubbleSync {
   private constructor(
     readonly stateDir: string,
     private readonly binary: ConnectOptions["binary"],
+    private readonly owner: DaemonOwner | undefined,
   ) {
     this.request = (command, signal) =>
       this.send(
@@ -200,6 +250,7 @@ export class HubbleSync {
     const client = new HubbleSync(
       resolve(state ?? defaultStateDir()),
       options.binary,
+      options.owner,
     );
     await client.ensureDaemon(client.controller.signal);
     return client;
@@ -219,19 +270,22 @@ export class HubbleSync {
         )
       )
         throw error;
+      if (this.owner?.closed) throw new Error("Daemon owner has been released");
       const child = spawn(
         resolve(typeof binary === "function" ? binary() : binary),
         ["--state", this.stateDir, "daemon"],
         {
           detached: true,
-          stdio: "ignore",
+          stdio: this.owner ? ["pipe", "ignore", "ignore"] : "ignore",
           env: {
             ...process.env,
+            HUBBLE_SYNC_OWNER_PIPE: this.owner ? "1" : undefined,
             HUBBLE_SYNC_IDLE_TIMEOUT_SECS:
               process.env.HUBBLE_SYNC_IDLE_TIMEOUT_SECS ?? "60",
           },
         },
       );
+      this.owner?.track(child);
       await new Promise<void>((ok, fail) => {
         child.once("error", fail);
         child.once("spawn", () => {

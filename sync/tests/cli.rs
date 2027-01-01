@@ -14,7 +14,7 @@ fn watch_emits_a_rename_and_replays_it() {
     fs::create_dir(&root).unwrap();
     fs::write(root.join("draft"), "hello").unwrap();
     let cli = || {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_hubble-sync"));
+        let mut c = Command::new(env!("CARGO_BIN_EXE_hubble"));
         c.arg("--state").arg(temp.path().join("state"));
         c
     };

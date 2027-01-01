@@ -154,7 +154,16 @@ impl Service {
             // Changes while the cache was idle must be visible before the first
             // snapshot or replay. A failed scan retains the last good index.
             if initial_scan || !f.persistent {
-                let _ = worker.scan(false);
+                // A cold scan can exceed the SDK's idle timeout. Keep the
+                // subscription alive without publishing a partial snapshot.
+                let reply = worker.request_scan(false)?;
+                loop {
+                    match reply.recv_timeout(Duration::from_secs(5)) {
+                        Ok(_) => break,
+                        Err(RecvTimeoutError::Timeout) => emit(None)?,
+                        Err(RecvTimeoutError::Disconnected) => bail!("observer stopped"),
+                    }
+                }
             }
             if snapshot {
                 let mut value = db.snapshot(&f.id)?;
@@ -241,7 +250,7 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
         .parse::<u32>()
         .context("expected an idle timeout in seconds")?;
     ensure!(seconds <= 86400, "idle timeout cannot exceed one day");
-    let timeout = (seconds > 0).then_some(Timespec {
+    let mut timeout = (seconds > 0).then_some(Timespec {
         tv_sec: seconds.into(),
         tv_nsec: 0,
     });
@@ -281,6 +290,16 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
     // accept loop then, rather than polling for idle workers in the background.
     let (mut completed, wake) = UnixStream::pair()?;
     let wake = Arc::new(wake);
+    // Only app-managed launches inherit a lifetime pipe. EOF shortens the
+    // idle grace period without interrupting shared or persistent observers.
+    const OWNER_GONE: u8 = 2;
+    if std::env::var("HUBBLE_SYNC_OWNER_PIPE").as_deref() == Ok("1") {
+        let wake = wake.clone();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            let _ = (&*wake).write_all(&[OWNER_GONE]);
+        });
+    }
     loop {
         let idle = Arc::strong_count(&service) == 1 && service.workers.lock().unwrap().is_empty();
         let mut fds = [
@@ -294,7 +313,14 @@ pub fn run(state: PathBuf, interval: u64) -> Result<()> {
         };
         let incoming = fds[0].revents().contains(PollFlags::IN);
         if fds[1].revents().contains(PollFlags::IN) {
-            completed.read_exact(&mut [0])?;
+            let mut reason = [0];
+            completed.read_exact(&mut reason)?;
+            if reason[0] == OWNER_GONE {
+                timeout = Some(Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                });
+            }
         }
         if !incoming && !expired {
             continue;

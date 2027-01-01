@@ -1,11 +1,11 @@
 name: Hubble Sync
 
 on:
+  workflow_call:
   pull_request:
     paths: ["sync/**", ".github/workflows/sync.yml"]
   push:
     branches: [main]
-    tags: ["sync-v*"]
     paths: ["sync/**", ".github/workflows/sync.yml"]
 
 permissions:
@@ -27,70 +27,33 @@ jobs:
       - run: cargo test --locked
       - run: ./check --rust
 
-  package:
+  sdk:
     strategy:
       matrix:
-        include:
-          - os: macos-15
-            target: darwin-universal
-          - os: ubuntu-24.04
-            target: linux-x64
-          - os: ubuntu-24.04-arm
-            target: linux-arm64
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check release tag
-        if: startsWith(github.ref, 'refs/tags/')
-        run: test "$GITHUB_REF_NAME" = "sync-v$(node -p "require('./sdk/package.json').version")"
       - run: npm --prefix sdk ci
       - run: npm --prefix sdk test
-      - name: Build CLI and self-contained npm archive
-        env:
-          TARGET: ${{ matrix.target }}
+      - name: Verify standalone CLI archive and SDK version
+        working-directory: .
+        shell: bash
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
             rustup target add aarch64-apple-darwin x86_64-apple-darwin
-            node npm/pack.mjs --universal-mac
-            bin=target/npm
+            target=darwin-universal
           else
-            node npm/pack.mjs
-            bin=target/npm
-            node npm/native.mjs "$bin/hubble-sync" --release
-            "$bin/hubble-sync" --version
+            target="linux-$(node -p 'process.arch')"
           fi
-          mkdir -p target/release-assets
-          tar -czf "target/release-assets/hubble-sync-$TARGET.tar.gz" -C "$bin" hubble-sync
-          cp target/npm/local/"$TARGET"/*.tgz "target/release-assets/hubble-sync-npm-$TARGET.tgz"
-      - run: node --test npm/pack.test.mjs
-      - if: matrix.target == 'linux-x64'
-        run: cd sdk && npm pack --pack-destination ../target/release-assets
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sync-${{ matrix.target }}
-          path: sync/target/release-assets/
-          if-no-files-found: error
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/sync-v')
-    needs: [verify, package]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: sync-*
-          path: assets
-          merge-multiple: true
-      - name: Publish Hubble Sync prerelease
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --latest=false --title "Hubble Sync ${GITHUB_REF_NAME#sync-v}" \
-            --notes "Standalone Hubble Sync CLI, SDK and self-contained npm packages. See https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME/sync for setup."
+          bin="$RUNNER_TEMP/native/hubble"
+          node sync/scripts/native.mjs "$bin" --release
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          GITHUB_REF_NAME="desktop-v$version" bash sync/scripts/archive.sh "$target" "$bin"
+          mkdir "$RUNNER_TEMP/extracted"
+          tar -xzf "hubble-$target.tar.gz" -C "$RUNNER_TEMP/extracted"
+          cmp "$bin" "$RUNNER_TEMP/extracted/hubble"
+          "$RUNNER_TEMP/extracted/hubble" --version

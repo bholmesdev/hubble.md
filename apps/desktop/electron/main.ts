@@ -60,6 +60,8 @@ import type { ThemePreference } from "../src/theme";
 import { AgentSkills } from "./agentSkills";
 import { setupChatIpc } from "./chat";
 import { DeleteUndo } from "./deleteUndo";
+import { syncOwner } from "./hubbleSync";
+import { readLocalText } from "./localText";
 import { readNotePreviews } from "./notePreviews";
 import publishedSkillHashes from "./publishedSkillHashes.json";
 import { TelemetryManager } from "./telemetry";
@@ -1504,6 +1506,10 @@ function registerIpc() {
 		},
 	);
 
+	ipcMain.handle("desktop:resume-workspace-watcher", (_event, { generation }) =>
+		workspaceSession.resume(generation),
+	);
+
 	ipcMain.handle(
 		"desktop:stop-workspace-watcher",
 		async (_event, { generation }) => {
@@ -1629,9 +1635,12 @@ function registerIpc() {
 					const candidate = candidates[index];
 					try {
 						const resolved = assertGranted(candidate);
-						const stat = await fs.stat(resolved);
-						if (!stat.isFile() || stat.size > SEARCH_MAX_FILE_BYTES) continue;
-						const content = await fs.readFile(resolved, "utf8");
+						const content = await readLocalText(
+							resolved,
+							SEARCH_MAX_FILE_BYTES,
+							"whole",
+						);
+						if (content === null) continue;
 						const matches = findMatchesInContent(content, needle);
 						if (matches.length > 0) results.push({ path: candidate, matches });
 					} catch {}
@@ -2228,6 +2237,24 @@ if (!singleInstanceLock) {
 		}
 		appBootstrapped = true;
 		await ensureMainWindow();
+	});
+
+	let releasingSync = false;
+	let syncReleased = false;
+	app.on("will-quit", (event) => {
+		if (syncReleased) return;
+		if (releasingSync) {
+			event.preventDefault();
+			return;
+		}
+		const pending = syncOwner.release();
+		if (!pending) return;
+		event.preventDefault();
+		releasingSync = true;
+		void pending.finally(() => {
+			syncReleased = true;
+			app.quit();
+		});
 	});
 
 	app.on("window-all-closed", () => {

@@ -1,5 +1,11 @@
+import { lstat } from "node:fs/promises";
 import path from "node:path";
-import { type FolderInfo, FolderView, HubbleSync } from "@hubble-sync/client";
+import {
+	DaemonOwner,
+	type FolderInfo,
+	FolderView,
+	HubbleSync,
+} from "@hubble-sync/client";
 import chokidar from "chokidar";
 import type { WorkspaceWatchEvent } from "../src/desktopApi/types";
 import type { FileSubscriptions } from "./fileSubscriptions";
@@ -11,23 +17,27 @@ import {
 	watchWorkspace,
 } from "./workspaceWatcher";
 
+export const syncOwner = new DaemonOwner();
+
 export function watchHubbleSync(
 	root: string,
 	files: FileSubscriptions,
 	notify: (event: WorkspaceWatchEvent) => void,
 	onError: (error: unknown) => void,
-): WatchHandle {
+): WatchHandle & { resume(): Promise<boolean> } {
+	let resume: (() => Promise<boolean>) | undefined;
 	const controller = new AbortController();
 	const { signal } = controller;
 	async function run() {
 		const client = await HubbleSync.connect({
+			owner: syncOwner,
 			binary: () => {
 				const dev =
 					process.defaultApp || process.env.HUBBLE_DESKTOP_FORCE_DEV === "1";
 				const resources = dev
 					? path.resolve(import.meta.dirname, "..")
 					: process.resourcesPath;
-				return path.join(resources, "native", "hubble-sync");
+				return path.join(resources, "native", "hubble");
 			},
 		});
 		let status: FolderInfo["status"] | undefined;
@@ -35,6 +45,10 @@ export function watchHubbleSync(
 		try {
 			if (signal.aborted) return;
 			const folder = await client.openFolder(root, { persistent: false });
+			resume = async () => {
+				if (signal.aborted || status !== "mismatch") return false;
+				return (await folder.resume()).status === "available";
+			};
 			let view: FolderView | undefined;
 			let paused = false;
 			for await (const update of folder.subscribe({
@@ -65,16 +79,15 @@ export function watchHubbleSync(
 						notify({ kind: "refresh" });
 					}
 				}
+				if (status === "initializing") continue;
 				if (status !== "available") {
-					if (!paused)
-						notify({
-							kind: "warning",
-							message: `Workspace observation paused (${update.folder.status}). Check the folder at ${root}.`,
-						});
+					if (status !== previousStatus)
+						notify({ kind: "warning", reason: status });
 					paused = true;
 					continue;
 				}
 				if (update.type === "snapshot" || paused) {
+					if (paused) notify({ kind: "recovered" });
 					paused = false;
 					files.setWorkspace(root, view?.root);
 					files.changed();
@@ -115,7 +128,10 @@ export function watchHubbleSync(
 	void run().catch((error) => {
 		if (!signal.aborted) onError(error);
 	});
-	return { close: () => controller.abort() };
+	return {
+		close: () => controller.abort(),
+		resume: async () => resume?.() ?? false,
+	};
 }
 
 // Sync excludes links. Node's recursive Linux watcher follows their targets
@@ -124,7 +140,43 @@ function watchAliases(
 	root: string,
 	canonicalRoot: string,
 	notify: (event: WorkspaceWatchEvent) => void,
-): WatchHandle {
+): WatchHandle | null {
+	// A single FSEvents stream covers the tree on macOS. Opening and closing
+	// a watcher per directory can block Electron for minutes on large folders.
+	if (process.platform === "darwin") {
+		let closed = false;
+		const watcher = watchWorkspace(
+			root,
+			async (paths) => {
+				const visible = paths.filter(
+					(file) => !isIgnoredWorkspacePath(path.relative(root, file)),
+				);
+				if (visible.length > 100) {
+					notify({ kind: "refresh" });
+					return;
+				}
+				// Missing entries may be deleted aliases. Existing ordinary files
+				// and directories are already covered by the daemon.
+				const aliases = await Promise.all(
+					visible.map(async (file) => {
+						const stat = await lstat(file).catch(() => null);
+						return !stat || stat.isSymbolicLink();
+					}),
+				);
+				const changed = visible.filter((_, index) => aliases[index]);
+				if (!closed && changed.length)
+					notify({ kind: "paths", paths: changed });
+			},
+			() => notify({ kind: "refresh" }),
+		);
+		if (!watcher) return null;
+		return {
+			close() {
+				closed = true;
+				watcher.close();
+			},
+		};
+	}
 	const pending = createPathCoalescer((paths) =>
 		notify(paths.length > 100 ? { kind: "refresh" } : { kind: "paths", paths }),
 	);

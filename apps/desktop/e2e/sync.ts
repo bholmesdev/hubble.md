@@ -11,7 +11,7 @@ export default async function setupSync() {
 	process.env.HUBBLE_SYNC_IDLE_TIMEOUT_SECS = "0";
 	const client = await HubbleSync.connect({
 		stateDir,
-		binary: path.resolve(import.meta.dirname, "../out/native/hubble-sync"),
+		binary: path.resolve(import.meta.dirname, "../out/native/hubble"),
 	});
 	const { pid } = await client.status();
 	client.close();

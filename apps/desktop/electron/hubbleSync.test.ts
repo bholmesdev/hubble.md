@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import { HubbleSync } from "@hubble-sync/client";
+import chokidar from "chokidar";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceSession } from "./workspaceSession";
 
@@ -25,7 +26,7 @@ async function setupDaemon() {
 			execFileSync("cargo", ["build", "--locked", "--target-dir", "target"], {
 				cwd,
 			});
-			return path.join(cwd, "target/debug/hubble-sync");
+			return path.join(cwd, "target/debug/hubble");
 		},
 	});
 	const { pid } = await client.status();
@@ -171,7 +172,7 @@ syncTest(
 			await vi.waitFor(() =>
 				expect(notify).toHaveBeenCalledWith({
 					kind: "warning",
-					message: expect.stringContaining("Incompatible Hubble Sync daemon"),
+					reason: "fallback",
 				}),
 			);
 			expect(requests).toEqual(["daemonStatus"]);
@@ -248,6 +249,10 @@ syncTest.each(["exit", "incomplete", "alias"])(
 			await vi.waitFor(() => expect(changed).toHaveBeenCalled());
 		}
 		if (scenario === "incomplete") {
+			expect(notify).toHaveBeenCalledWith({
+				kind: "warning",
+				reason: "incomplete",
+			});
 			notify.mockClear();
 			await fs.unlink(link);
 			await client.folder((await client.listFolders())[0].id).scan();
@@ -255,6 +260,7 @@ syncTest.each(["exit", "incomplete", "alias"])(
 				() => expect(notify).toHaveBeenCalledWith({ kind: "refresh" }),
 				{ timeout: 4000 },
 			);
+			expect(notify).toHaveBeenCalledWith({ kind: "recovered" });
 		}
 	},
 	180000,
@@ -264,6 +270,10 @@ syncTest(
 	"reports directory alias creation and removal to the sidebar",
 	async () => {
 		const { root, notify, session } = await setupDaemon();
+		const watch = vi.spyOn(chokidar, "watch");
+		onTestFinished(() => {
+			watch.mockRestore();
+		});
 		const notes = path.join(root, "target");
 		const alias = path.join(root, "alias");
 		await fs.mkdir(notes);
@@ -272,6 +282,7 @@ syncTest(
 			() => expect(notify).toHaveBeenCalledWith({ kind: "refresh" }),
 			{ timeout: 5000 },
 		);
+		if (process.platform === "darwin") expect(watch).not.toHaveBeenCalled();
 		for (const action of [
 			() => fs.symlink(notes, alias),
 			() => fs.unlink(alias),
@@ -287,6 +298,64 @@ syncTest(
 				{ timeout: 2500 },
 			);
 		}
+	},
+	180000,
+);
+
+syncTest(
+	"only the active workspace can resume the original root and receive new edits",
+	async () => {
+		const { root, session, notify, client } = await setupDaemon();
+		const file = path.join(root, "day-4.md");
+		await fs.writeFile(file, "original");
+		const stale = session.start(root);
+		await vi.waitFor(
+			() => expect(notify).toHaveBeenCalledWith({ kind: "refresh" }),
+			{ timeout: 5000 },
+		);
+		const folder = client.folder((await client.listFolders())[0].id);
+		const before = await folder.snapshot();
+		const saved = `${root}-saved`;
+		await fs.rename(root, saved);
+		await fs.mkdir(root);
+		await fs.writeFile(file, "unrelated");
+		await folder.scan();
+		await vi.waitFor(
+			() =>
+				expect(notify).toHaveBeenCalledWith({
+					kind: "warning",
+					reason: "mismatch",
+				}),
+			{ timeout: 5000 },
+		);
+		expect(await session.resume(stale)).toBe(false);
+		expect((await folder.snapshot()).nodes).toEqual(before.nodes);
+		await fs.rename(root, `${root}-replacement`);
+		await fs.rename(saved, root);
+		notify.mockClear();
+		const current = session.start(root);
+		await vi.waitFor(
+			() =>
+				expect(notify).toHaveBeenCalledWith({
+					kind: "warning",
+					reason: "mismatch",
+				}),
+			{ timeout: 5000 },
+		);
+		expect(await session.resume(stale)).toBe(false);
+		expect((await folder.snapshot()).folder.status).toBe("mismatch");
+		expect(await session.resume(current)).toBe(true);
+		await vi.waitFor(
+			() => expect(notify).toHaveBeenCalledWith({ kind: "recovered" }),
+			{ timeout: 5000 },
+		);
+		expect(await folder.snapshot()).toEqual(before);
+		const changed = vi.fn();
+		session.files.add("doc", file, changed);
+		await fs.appendFile(file, " after recovery");
+		await vi.waitFor(() => expect(changed).toHaveBeenCalled(), {
+			timeout: 5000,
+		});
 	},
 	180000,
 );

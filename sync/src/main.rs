@@ -12,6 +12,7 @@ use std::{
 
 #[derive(Parser)]
 #[command(
+    name = "hubble",
     version,
     about = "Observe local Folders and replay changes as JSON. No remote sync."
 )]

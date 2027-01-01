@@ -1,24 +1,48 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { FolderView, HubbleSync, ProtocolError } from "../dist/index.js";
+import {
+  DaemonOwner,
+  FolderView,
+  HubbleSync,
+  ProtocolError,
+} from "../dist/index.js";
 
 const binary = fileURLToPath(
-  new URL("../../target/debug/hubble-sync", import.meta.url),
+  new URL("../../target/debug/hubble", import.meta.url),
 );
 const options = { timeout: 20000 };
 
-async function setup(t) {
+test("the Hubble CLI, Desktop and SDK ship the same version", async () => {
+  const version = async (path) =>
+    JSON.parse(await readFile(new URL(path, import.meta.url), "utf8")).version;
+  const desktop = await version("../../../apps/desktop/package.json");
+  assert.equal(await version("../package.json"), desktop);
+  assert.equal(
+    execFileSync(binary, ["--version"], { encoding: "utf8" }).trim(),
+    `hubble ${desktop}`,
+  );
+});
+
+async function setup(t, owner) {
   const dir = await mkdtemp(join(tmpdir(), "ss-"));
   const stateDir = join(dir, "db");
   const path = join(dir, "notes");
   await mkdir(path);
-  const start = () => HubbleSync.connect({ stateDir, binary });
+  const start = () => HubbleSync.connect({ stateDir, binary, owner });
   const cli = (...args) =>
     JSON.parse(
       execFileSync(binary, ["--state", stateDir, ...args], {
@@ -207,7 +231,9 @@ test("rejects old releases, unversioned daemons and incompatible schemas before 
     {},
     { release: "0.0.1-alpha.2", schema: 1 },
     { release: "0.0.1-alpha.4", schema: 1 },
-    { release: "0.0.1-alpha.10", schema: 2 },
+    { release: "0.0.1-alpha.5", schema: 2 },
+    { release: "0.4.1", schema: 1 },
+    { release: "0.4.1", schema: 2 },
   ];
   const server = createServer((socket) =>
     socket.once("data", () => {
@@ -220,7 +246,7 @@ test("rejects old releases, unversioned daemons and incompatible schemas before 
     server.close();
     await rm(dir, { recursive: true, force: true });
   });
-  for (let i = 0; i < 3; i++) {
+  while (responses.length > 1) {
     await assert.rejects(
       HubbleSync.connect({ stateDir: dir, binary }),
       ProtocolError,
@@ -453,5 +479,59 @@ test(
     assert.equal(cli("daemon-status").pid, restarted);
     cli("forget", folder.id);
     await waitForExit(restarted);
+  },
+);
+
+test(
+  "release waits for the owned daemon to exit after the workspace closes",
+  options,
+  async (t) => {
+    const owner = new DaemonOwner();
+    const { client, path, pid, start } = await setup(t, owner);
+    const folder = await client.openFolder(path, { persistent: false });
+    const stream = folder.subscribe();
+    await stream.next();
+    client.close();
+    await owner.release();
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    await assert.rejects(start(), /owner has been released/);
+  },
+);
+
+test(
+  "release preserves another app's stream until it disconnects",
+  options,
+  async (t) => {
+    const owner = new DaemonOwner();
+    const { client, path, pid, stateDir } = await setup(t, owner);
+    const other = await HubbleSync.connect({ stateDir });
+    t.after(() => other.close());
+    const folder = await other.openFolder(path, { persistent: false });
+    const stream = folder.subscribe({ reconnect: false });
+    await stream.next();
+    client.close();
+    await owner.release();
+    assert.equal((await other.status()).pid, pid);
+    await writeFile(join(path, "still-here.md"), "ok");
+    while ((await stream.next()).value.type !== "batch") {}
+    await stream.return();
+    await waitForExit(pid);
+  },
+);
+
+test(
+  "release leaves persistent folders and external daemons running",
+  options,
+  async (t) => {
+    const owner = new DaemonOwner();
+    const { client, path, stateDir, cli, pid } = await setup(t, owner);
+    const guest = new DaemonOwner();
+    const second = await HubbleSync.connect({ stateDir, owner: guest, binary });
+    second.close();
+    assert.equal(guest.release(), undefined);
+    await client.openFolder(path);
+    client.close();
+    await owner.release();
+    assert.equal(cli("daemon-status").pid, pid);
   },
 );

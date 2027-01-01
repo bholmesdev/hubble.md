@@ -10,6 +10,8 @@ import type { Plugin } from "vite";
 import { reactCompilerPlugin } from "../../config/react-compiler-audit";
 import { userSkillNames } from "./electron/agentSkills";
 
+import { buildLocalText } from "./scripts/build-local-text";
+
 const devPort = Number(process.env.PORT ?? 1420);
 
 /**
@@ -44,8 +46,8 @@ function bundleSync(): Plugin {
 			execFileSync(
 				process.execPath,
 				[
-					path.resolve(root, "../../sync/npm/native.mjs"),
-					path.resolve(root, "out/native/hubble-sync"),
+					path.resolve(root, "../../sync/scripts/native.mjs"),
+					path.resolve(root, "out/native/hubble"),
 					...(process.env.NODE_ENV === "production" ? ["--release"] : []),
 				],
 				{ stdio: "inherit" },
@@ -127,6 +129,12 @@ export default defineConfig({
 			}),
 			bundleUserSkills(),
 			bundleSync(),
+			{
+				name: "hubble:local-text",
+				closeBundle() {
+					buildLocalText(fileURLToPath(new URL(".", import.meta.url)));
+				},
+			},
 			bundleDictation(),
 		],
 		build: {

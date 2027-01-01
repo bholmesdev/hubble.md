@@ -86,6 +86,8 @@
 		"electron-builder": "^26.16.1",
 		"electron-vite": "^5.0.0",
 		"fast-check": "^4.11.0",
+		"node-addon-api": "7.1.1",
+		"node-api-headers": "1.9.0",
 		"shadcn": "^4.1.0",
 		"tailwindcss": "^4.1.18",
 		"typescript": "~5.8.3",
@@ -105,7 +107,7 @@
 		"files": [
 			"out/**",
 			"!out/skills/**",
-			"!out/native/hubble-sync"
+			"!out/native/**"
 		],
 		"extraResources": [
 			{
@@ -138,7 +140,8 @@
 					"to": "native",
 					"filter": [
 						"Hubble Dictation.app/**",
-						"hubble-sync"
+						"hubble",
+						"local-text.node"
 					]
 				}
 			],

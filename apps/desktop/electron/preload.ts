@@ -107,6 +107,8 @@ const desktopApi = {
 		ipcRenderer.invoke("desktop:save-markdown-file-picker", options),
 	startWorkspaceWatcher: (path) =>
 		ipcRenderer.invoke("desktop:start-workspace-watcher", { path }),
+	resumeWorkspaceWatcher: (generation) =>
+		ipcRenderer.invoke("desktop:resume-workspace-watcher", { generation }),
 	stopWorkspaceWatcher: (generation) =>
 		ipcRenderer.invoke("desktop:stop-workspace-watcher", { generation }),
 	sidebarDeltaForPath: (workspacePath, changedPath) =>

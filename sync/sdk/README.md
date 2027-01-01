@@ -8,9 +8,9 @@ You can build and package the SDK or connect to an existing daemon without insta
 
 From the monorepo root after `pnpm install`, run `pnpm --filter @hubble-sync/client build` to build the SDK or `pnpm --filter @hubble-sync/client test` to run integration tests.
 
-For a standalone npm archive, run `cd sync/sdk && npm ci && npm pack` in a fresh checkout. In the consuming app, run `npm install /absolute/path/to/hubble-sync-client-0.0.1-alpha.5.tgz` (or use the app's package manager). This package is unpublished.
+For a standalone npm archive, run `cd sync/sdk && npm ci && npm pack` in a fresh checkout. In the consuming app, run `npm install /absolute/path/to/hubble-sync-client-<version>.tgz` (or use the app's package manager). This package is unpublished.
 
-To build the daemon yourself, run `cargo build --release --locked` from `sync/`. Start `target/release/hubble-sync daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
+Install the [Hubble CLI](../README.md#install-the-hubble-cli) and run `hubble daemon`. To build it yourself, run `cargo build --release --locked` from `sync/`. Start `target/release/hubble daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
 
 ```ts
 import { HubbleSync, FolderView } from "@hubble-sync/client";
@@ -42,6 +42,7 @@ try {
 
 ## Lifecycle
 
+- To skip the idle grace period on app quit, share one `new DaemonOwner()` as the `owner` option across connections. Close your clients, then `await owner.release()` once at shutdown. This waits up to three seconds for helpers launched by that owner. Active requests, subscriptions and persistent observers still keep them alive.
 - A daemon started with `binary` exits after 60 seconds without requests, subscriptions or persistent observers. The next request from a client with `binary` can launch it again, including through an existing Folder handle. A client without `binary` requires an externally managed daemon. Existing daemons keep their launch settings. Set `HUBBLE_SYNC_IDLE_TIMEOUT_SECS` before launch to change the timeout (1–86400 seconds, or 0 to disable).
 
 - Share one client across windows. Use `client.listFolders()` and `client.folder(id)` to attach to a known registration. `openFolder(path)` registers the root persistently and requests a scan. Use `openFolder(path, { persistent: false })` for temporary observation. This prepares a cache without starting a worker. The first read from `subscribe()` starts observation and reconciles changes before delivering a snapshot or replay. Calling `snapshot()` alone reads the cached state, which can be stale or initially empty.

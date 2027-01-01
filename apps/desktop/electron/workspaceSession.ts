@@ -13,7 +13,7 @@ export class WorkspaceSession {
 	private current: {
 		root: string;
 		generation: number;
-		watcher: WatchHandle | null;
+		watcher: (WatchHandle & { resume?(): Promise<boolean> }) | null;
 	} | null = null;
 	private generation = 0;
 	constructor(
@@ -56,16 +56,19 @@ export class WorkspaceSession {
 				if (this.current !== session) return;
 				this.files.setWorkspace();
 				session.watcher = native();
-				notify({
-					kind: "warning",
-					message: error instanceof Error ? error.message : String(error),
-				});
+				console.warn("Using native workspace watcher", error);
+				notify({ kind: "warning", reason: "fallback" });
 				notify({ kind: "refresh" });
 			});
 		} else {
 			session.watcher = native();
 		}
 		return generation;
+	}
+	async resume(generation: number) {
+		const session = this.current;
+		if (!session || session.generation !== generation) return false;
+		return (await session.watcher?.resume?.()) ?? false;
 	}
 	stop(generation: number) {
 		if (this.current?.generation === generation) this.clear();

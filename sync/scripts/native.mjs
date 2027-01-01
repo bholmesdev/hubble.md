@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const run = (cmd, args) =>
   execFileSync(cmd, args, { cwd: root, stdio: "inherit" });
 
-export const platforms = {
+const platforms = {
   "darwin-arm64": "aarch64-apple-darwin",
   "darwin-x64": "x86_64-apple-darwin",
   "linux-arm64": "aarch64-unknown-linux-gnu",
@@ -16,9 +16,9 @@ export const platforms = {
 
 const target = resolve(root, process.env.CARGO_TARGET_DIR || "target");
 
-export function buildRelease(triple) {
+function buildRelease(triple) {
   run("cargo", ["build", "--locked", "--release", "--target", triple]);
-  return resolve(target, triple, "release/hubble-sync");
+  return resolve(target, triple, "release/hubble");
 }
 
 // A Linux dev daemon can outlive Vite. Replacing its directory entry lets
@@ -38,7 +38,7 @@ export function buildDesktop(
   mkdirSync(dirname(output), { recursive: true });
   if (!release) {
     run("cargo", ["build", "--locked"]);
-    install(resolve(target, "debug/hubble-sync"), output);
+    install(resolve(target, "debug/hubble"), output);
     return;
   }
   if (platform === "linux") {

@@ -1,6 +1,6 @@
 # Local IPC v1
 
-Connect to `ss.sock` inside the daemon state directory. Send a single UTF-8 JSON object followed by LF (64 KiB including LF). Keep the connection open for watch. Each nonblank response line has `version: 1` and either `result` or a terminal `error` string. Ignore blank heartbeats. Each request uses a separate socket. Closing one subscription leaves other readers and the observer running.
+Connect to `ss.sock` inside the daemon state directory. Send a single UTF-8 JSON object followed by LF (64 KiB including LF). Keep the connection open for watch. Each nonblank response line has `version: 1` and either `result` or a terminal `error` string. Successful frames include the Hubble release in `release` and SQLite schema version in `schema`. Ignore blank heartbeats. Each request uses a separate socket. Closing one subscription leaves other readers and the observer running.
 
 ```json
 {"version":1,"command":{"op":"watch","folder":"<Folder UUID>","after":42}}
@@ -8,7 +8,7 @@ Connect to `ss.sock` inside the daemon state directory. Send a single UTF-8 JSON
 
 | Operation | Additional fields | Result |
 | --- | --- | --- |
-| daemonStatus | none | pid, version, observers |
+| daemonStatus | none | pid, version, release, schema, observers |
 | list | none | array of Folder records |
 | add | absolute path in `path` | persistent registration after scan |
 | scan, resume | folder | updated Folder |

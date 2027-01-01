@@ -217,8 +217,8 @@ jobs:
         working-directory: apps/desktop
         run: |
           pnpm exec electron-builder --linux --dir --publish never -c.electronDist=node_modules/electron/dist
-          cmp out/native/hubble-sync release/linux-unpacked/resources/native/hubble-sync
-          release/linux-unpacked/resources/native/hubble-sync --version
+          cmp out/native/hubble release/linux-unpacked/resources/native/hubble
+          release/linux-unpacked/resources/native/hubble --version
       - name: Run E2E tests
         env:
           ELECTRON_DISABLE_SANDBOX: "1"

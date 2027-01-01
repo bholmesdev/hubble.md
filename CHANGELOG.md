@@ -13,7 +13,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Download the `hubble` CLI alongside Hubble Desktop to watch folders and read changes from a terminal on macOS or Linux. [#402](https://github.com/bholmesdev/hubble.md/pull/402)
+
 ### Fixed
+
+- Restore a replaced workspace and resume watching it without losing file history. Quitting Hubble stops its idle helper. [#402](https://github.com/bholmesdev/hubble.md/pull/402)
 
 ## [0.4.1] - 2026-12-06
 

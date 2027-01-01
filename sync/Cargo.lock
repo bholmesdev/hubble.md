@@ -567,7 +567,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "hubble-sync"
-version = "0.0.1-alpha.5"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "blake3",

@@ -110,7 +110,14 @@ pub fn changes(old: &Index, new: &Index) -> Vec<serde_json::Value> {
             None => "created",
             Some(prev) if prev.parent_id != node.parent_id => "moved",
             Some(prev) if prev.entry.name != node.entry.name => "renamed",
-            Some(prev) if prev.entry.digest != node.entry.digest => "modified",
+            Some(prev)
+                if prev.entry.digest != node.entry.digest
+                    || (!node.entry.directory
+                        && node.entry.digest.is_none()
+                        && prev.entry != node.entry) =>
+            {
+                "modified"
+            }
             _ => continue,
         };
         batch.push(serde_json::json!({"type":action,"node":node.public()}));

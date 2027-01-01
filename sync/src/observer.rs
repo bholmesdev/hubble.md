@@ -162,11 +162,17 @@ impl Worker {
     }
 
     pub fn scan(&self, resume: bool) -> Result<Folder> {
+        self.request_scan(resume)?
+            .recv()
+            .context("observer stopped")?
+    }
+
+    pub fn request_scan(&self, resume: bool) -> Result<Receiver<Result<Folder>>> {
         let (reply, rx) = mpsc::sync_channel(1);
         self.queue
             .send(Work::Scan { resume, reply })
             .map_err(|_| anyhow!("observer stopped"))?;
-        rx.recv().context("observer stopped")?
+        Ok(rx)
     }
 
     pub fn subscribe(&self) -> Receiver<()> {
