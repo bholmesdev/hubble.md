@@ -48,8 +48,7 @@ function bundleSync(): Plugin {
 			)
 				return;
 			const root = fileURLToPath(new URL(".", import.meta.url));
-			const executable =
-				process.platform === "win32" ? "hubble.exe" : "hubble";
+			const executable = process.platform === "win32" ? "hubble.exe" : "hubble";
 			execFileSync(
 				process.execPath,
 				[
