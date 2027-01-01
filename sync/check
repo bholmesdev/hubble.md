@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-digest=660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8
+digest=31fe0a81bb10c68f42b1a3fbfb9b3134122e866bfe6191869291b4d41a55191c
 jar=${TLA_JAR:-${XDG_CACHE_HOME:-"$HOME/.cache"}/hubble-sync/tla2tools-$digest.jar}
 if [ ! -f "$jar" ]; then
   mkdir -p "$(dirname "$jar")"
