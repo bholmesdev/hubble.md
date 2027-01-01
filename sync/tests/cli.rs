@@ -60,7 +60,7 @@ fn watch_emits_a_rename_and_replays_it() {
 fn daemon_listens_and_reports_status() {
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().join("state");
-    let bin = env!("CARGO_BIN_EXE_hubble-sync");
+    let bin = env!("CARGO_BIN_EXE_hubble");
     let mut child = Command::new(bin)
         .arg("--state")
         .arg(&state)

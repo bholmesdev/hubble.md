@@ -745,7 +745,18 @@ mod win {
             .parse::<u32>()
             .context("expected an idle timeout in seconds")?;
         ensure!(seconds <= 86400, "idle timeout cannot exceed one day");
-        let timeout = (seconds > 0).then_some(Duration::from_secs(seconds.into()));
+        let mut timeout = (seconds > 0).then_some(Duration::from_secs(seconds.into()));
+        // Only app-managed launches inherit a lifetime pipe. EOF shortens the
+        // idle grace period without interrupting shared or persistent observers.
+        let owner = std::env::var("HUBBLE_SYNC_OWNER_PIPE").as_deref() == Ok("1");
+        let owner_gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if owner {
+            let owner_gone = owner_gone.clone();
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+                owner_gone.store(true, std::sync::atomic::Ordering::Release);
+            });
+        }
         fs::create_dir_all(&state)?;
         restrict(&state)?;
         private(&state)?;
@@ -772,13 +783,21 @@ mod win {
         let mut first = true;
         let mut idle_since = None;
         loop {
+            if owner_gone.load(std::sync::atomic::Ordering::Acquire) {
+                timeout = Some(Duration::ZERO);
+            }
             // Named pipes have no poll(). Nonblocking accept lets an idle
-            // SDK-launched daemon notice the timeout without a client.
-            let pipe = create_pipe(&name, first, timeout.is_some())?;
+            // SDK-launched daemon notice the timeout or a closed owner pipe
+            // without a client.
+            let nowait = timeout.is_some() || owner;
+            let pipe = create_pipe(&name, first, nowait)?;
             first = false;
             let handle = std::os::windows::io::AsRawHandle::as_raw_handle(&pipe) as HANDLE;
             let mut accepted = false;
             loop {
+                if owner_gone.load(std::sync::atomic::Ordering::Acquire) {
+                    timeout = Some(Duration::ZERO);
+                }
                 let connected = unsafe { ConnectNamedPipe(handle, ptr::null_mut()) };
                 if connected != 0 {
                     accepted = true;
@@ -806,6 +825,10 @@ mod win {
                     std::thread::sleep(Duration::from_millis(50));
                     continue;
                 }
+                if owner && code == ERROR_PIPE_LISTENING {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
                 eprintln!("Accept failed: {code}");
                 idle_since = None;
                 break;
@@ -814,7 +837,7 @@ mod win {
                 continue;
             }
             idle_since = None;
-            if timeout.is_some() {
+            if nowait {
                 set_blocking(&pipe)?;
             }
             if Arc::strong_count(&service) > 128 {
