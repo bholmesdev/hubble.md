@@ -27,6 +27,14 @@ jobs:
       - run: cargo test --locked
       - run: ./check --rust
 
+  windows-scanner:
+    name: Windows x64 scanner
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --lib --test folder --test ntfs --test conformance
+
   sdk:
     strategy:
       matrix:

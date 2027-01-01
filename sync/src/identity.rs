@@ -35,6 +35,23 @@ impl Node {
     }
 }
 
+/// NTFS treats names that differ only by case as the same slot. Unix keeps
+/// the exact bytes so `A` and `a` remain distinct files.
+fn slot_name(name: &str) -> String {
+    #[cfg(windows)]
+    {
+        name.to_uppercase()
+    }
+    #[cfg(not(windows))]
+    {
+        name.to_owned()
+    }
+}
+
+fn slot(parent: &str, name: &str) -> (String, String) {
+    (parent.to_owned(), slot_name(name))
+}
+
 /// Identity.Predecessor reserves every surviving key before assigning a
 /// vacated slot to an atomic save. Equal file contents alone prove nothing.
 pub fn resolve(old: &Index, sample: Sample) -> Result<Index> {
@@ -45,18 +62,18 @@ pub fn resolve(old: &Index, sample: Sample) -> Result<Index> {
         if sample.contains_key(&e.key) {
             ids.insert(e.key.clone(), id.clone());
         } else if !e.directory {
-            vacant.insert((&e.parent, &e.name), id);
+            vacant.insert(slot(&e.parent, &e.name), id);
         }
     }
     let mut slots = BTreeSet::new();
     for e in sample.values() {
         ensure!(
-            slots.insert((&e.parent, &e.name)),
+            slots.insert(slot(&e.parent, &e.name)),
             "duplicate directory entry"
         );
         ids.entry(e.key.clone()).or_insert_with(|| {
             if !e.directory
-                && let Some(id) = vacant.get(&(&e.parent, &e.name))
+                && let Some(id) = vacant.get(&slot(&e.parent, &e.name))
             {
                 return (*id).clone();
             }

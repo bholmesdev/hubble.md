@@ -1,14 +1,18 @@
+#[cfg(unix)]
 mod daemon;
+#[cfg(unix)]
 mod observer;
+#[cfg(unix)]
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
+#[cfg(unix)]
 use hubble_sync::store::Store;
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use serde_json::json;
-use std::{
-    io::{self, Write},
-    path::PathBuf,
-};
+#[cfg(unix)]
+use std::io::{self, Write};
+use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(
@@ -71,6 +75,7 @@ enum Command {
     Forget { folder: String },
 }
 
+#[cfg(unix)]
 fn print_json(value: impl Serialize) -> Result<()> {
     let mut out = io::stdout().lock();
     serde_json::to_writer(&mut out, &value)?;
@@ -79,6 +84,13 @@ fn print_json(value: impl Serialize) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn main() {
+    eprintln!("Hubble Sync named-pipe daemon support is not part of this scanner change.");
+    std::process::exit(1);
+}
+
+#[cfg(unix)]
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let state = cli
