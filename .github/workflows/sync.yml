@@ -27,13 +27,18 @@ jobs:
       - run: cargo test --locked
       - run: ./check --rust
 
-  windows-scanner:
-    name: Windows x64 scanner
+  windows:
+    name: Windows x64 daemon
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked --lib --test folder --test ntfs --test conformance
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo test --locked
+      - run: npm --prefix sdk ci
+      - run: npm --prefix sdk test
 
   sdk:
     strategy:

@@ -1,16 +1,16 @@
 # @hubble-sync/client
 
-A TypeScript client for Hubble Sync's local Unix socket. It runs in Node 22+ or the Electron main process. It has no runtime dependencies and does not bundle the Rust executable.
+A TypeScript client for Hubble Sync's local daemon. Unix uses `ss.sock`; Windows reads the named pipe from `ss.pipe`. It runs in Node 22+ or the Electron main process. It has no runtime dependencies and does not bundle the Rust executable.
 
 ## Install from a checkout
 
-You can build and package the SDK or connect to an existing daemon without installing Rust. The integration tests compile a real daemon and require stable Rust and a C compiler on macOS or Linux.
+You can build and package the SDK or connect to an existing daemon without installing Rust. The integration tests compile a real daemon and require stable Rust and a C compiler on macOS, Linux, or Windows x64.
 
 From the monorepo root after `pnpm install`, run `pnpm --filter @hubble-sync/client build` to build the SDK or `pnpm --filter @hubble-sync/client test` to run integration tests.
 
 For a standalone npm archive, run `cd sync/sdk && npm ci && npm pack` in a fresh checkout. In the consuming app, run `npm install /absolute/path/to/hubble-sync-client-<version>.tgz` (or use the app's package manager). This package is unpublished.
 
-Install the [Hubble CLI](../README.md#install-the-hubble-cli) and run `hubble daemon`. To build it yourself, run `cargo build --release --locked` from `sync/`. Start `target/release/hubble daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing socket, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
+Install the [Hubble CLI](../README.md#install-the-hubble-cli) and run `hubble daemon`. To build it yourself, run `cargo build --release --locked` from `sync/`. Start `target/release/hubble daemon` separately or pass `binary` with an absolute path to a trusted executable. Connection always tries the existing daemon first. On a missing local endpoint, the optional fallback launches a detached instance. A lock handles racing launches. Incompatible versions and permission errors fail explicitly.
 
 ```ts
 import { HubbleSync, FolderView } from "@hubble-sync/client";
@@ -52,7 +52,7 @@ try {
 - A new subscription yields a snapshot by default. Replace the entire local view on every snapshot. For an existing view, `subscribe({ after: savedSequence })` skips the initial snapshot. An expired cursor triggers automatic snapshot replacement.
 - Process each batch atomically. Save `batch.sequence` after applying it. The Folder's advertised head may be ahead of the current batch. The iterator advances when you ask for the next item. Status messages can repeat after a reconnect.
 - Subscriptions retry transport errors with backoff unless `reconnect: false`. They resume when the daemon is available again. Startup fallback applies only to `connect`. Requests such as `scan()` and `resume()` are never automatically replayed. Use `folder.events(after)` to inspect retained history directly.
-- Use the same `stateDir` as the daemon. Defaults to `HUBBLE_SYNC_STATE` or `~/.hubble-sync`. Keep it private (0700) with a short path to fit Unix socket limits.
+- Use the same `stateDir` as the daemon. Defaults to `HUBBLE_SYNC_STATE` or `~/.hubble-sync`. Keep it private: Unix mode 0700 with a short path to fit socket limits, or a Windows directory restricted to the current user.
 
 ## Hubble integration
 
