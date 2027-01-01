@@ -34,8 +34,9 @@ Want to build Hubble directly? First, install the prerequisites:
 - [pnpm](https://pnpm.io/installation)
 - On macOS, install Xcode Command Line Tools with `xcode-select --install` and [stable Rust](https://rustup.rs/). Desktop development and integration tests compile Hubble Sync for your Mac. For `pnpm build:desktop` and packaging, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 - On Linux x64 and arm64, install [stable Rust](https://rustup.rs/) and a C compiler for bundled SQLite (for example, `build-essential` on Ubuntu). Use a glibc system.
+- On Windows x64, install [stable Rust](https://rustup.rs/) and the MSVC C++ build tools. Desktop development and packaging compile Hubble Sync. Windows ARM64 keeps native file watching and needs no Rust toolchain.
 
-Windows desktop builds use native file watching and need no Rust toolchain. The full workspace test suite (`pnpm test`) includes the [SDK integration tests](./sync/sdk/README.md), which build the daemon and require Rust and a C compiler on macOS or Linux.
+The full workspace test suite (`pnpm test`) includes the [SDK integration tests](./sync/sdk/README.md), which build the daemon and require Rust and a C compiler.
 
 Then from the repo root:
 
@@ -52,7 +53,7 @@ This creates a production desktop bundle under `apps/desktop/release/`. For the 
 
 ## Repository structure
 
-[Hubble Sync](./sync/README.md) powers local folder observation. Hubble Desktop bundles the `hubble` CLI on macOS and Linux. The same [release](https://github.com/bholmesdev/hubble.md/releases) includes standalone CLI downloads for headless use. The [TypeScript SDK](./sync/sdk/README.md) lets other apps subscribe to changes.
+[Hubble Sync](./sync/README.md) powers local folder observation. Hubble Desktop bundles the `hubble` CLI on macOS, Linux, and Windows x64. The same [release](https://github.com/bholmesdev/hubble.md/releases) includes standalone CLI downloads for headless use. The [TypeScript SDK](./sync/sdk/README.md) lets other apps subscribe to changes.
 
 This repo is a pnpm workspace:
 

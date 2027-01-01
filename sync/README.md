@@ -4,7 +4,7 @@ Observe local folders from a terminal or an application. The Rust CLI keeps a SQ
 
 ## Install the Hubble CLI
 
-Desktop bundles the `hubble` executable on macOS and Linux. To run it without Desktop, download the archive for your platform from [Hubble releases](https://github.com/bholmesdev/hubble.md/releases), extract it, and place `hubble` on your PATH.
+Desktop bundles the `hubble` executable on macOS, Linux, and Windows x64. To run it without Desktop, download the archive for your platform from [Hubble releases](https://github.com/bholmesdev/hubble.md/releases), extract it, and place `hubble` on your PATH.
 
 | Platform | Archive |
 | --- | --- |
@@ -84,7 +84,7 @@ A missing root reports `unavailable`. An unrelated root at the same path reports
 - The observer batches notifications for 250 ms of quiet, up to two seconds. For up to 64 distinct in-place file edits it validates the indexed ancestors and file identities, hashes those files and rechecks them before committing one batch. An SQLite index on parent ID and name supports targeted lookups. The first open of an existing database builds this index once.
 - Startup, explicit scans, periodic sweeps (60 seconds by default), creates, moves, atomic replacements, deletes, errors and ambiguous or oversized hints use full reconciliation. Targeted edits never postpone a periodic sweep. Full scans reuse unchanged file digests based on native identity, size, modification and change timestamps. Large files are hashed incrementally. Timestamp or native ID reuse can fool this heuristic.
 - On macOS the observer indexes cloud-only regular files by metadata, with a null digest. The scanning thread disables automatic downloads. When a file becomes local the next observation hashes it, even if its size and timestamps stayed the same. A directory whose children cannot be enumerated leaves the last good index intact. Opening a file in another app may still download it.
-- The Unix adapter skips symlinks and special entries. The Windows scanner supports local NTFS folders, uses volume and file IDs, skips junctions and symlinks, and treats locked entries as incomplete. A scan stops if two paths inside one Folder refer to the same file, a subtree is unreadable, or a name is not UTF-8. The SQLite index includes plaintext filenames and digests. Keep the state directory private.
+- The Unix adapter skips symlinks and special entries. The Windows scanner supports local NTFS folders, uses volume and file IDs, skips junctions and symlinks, and treats locked entries as incomplete. Windows ARM64, non-NTFS volumes, network shares, and cloud placeholders are unsupported; Hubble Desktop falls back to native watching there. A scan stops if two paths inside one Folder refer to the same file, a subtree is unreadable, or a name is not UTF-8. The SQLite index includes plaintext filenames and digests. Keep the state directory private.
 - A deletion needs two agreeing observations. This reduces false deletions without guaranteeing an atomic view of a changing disk. A missed rename with no native continuity can still appear as a delete and create.
 - When started without a daemon, `watch` runs a standalone observer for its lifetime. Start the daemon before subscribers to share observers. The daemon sets the interval for attached watches. Concurrent scans use generation checks.
 

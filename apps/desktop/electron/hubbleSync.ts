@@ -37,7 +37,11 @@ export function watchHubbleSync(
 				const resources = dev
 					? path.resolve(import.meta.dirname, "..")
 					: process.resourcesPath;
-				return path.join(resources, "native", "hubble");
+				return path.join(
+					resources,
+					"native",
+					process.platform === "win32" ? "hubble.exe" : "hubble",
+				);
 			},
 		});
 		let status: FolderInfo["status"] | undefined;

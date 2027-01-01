@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { HubbleSync } from "@hubble-sync/client";
 import chokidar from "chokidar";
@@ -8,11 +9,14 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceSession } from "./workspaceSession";
 
 const syncTest = it.runIf(
-	process.platform === "darwin" || process.platform === "linux",
+	process.platform === "darwin" ||
+		process.platform === "linux" ||
+		(process.platform === "win32" && process.arch === "x64"),
 );
+const daemonName = process.platform === "win32" ? "hubble.exe" : "hubble";
 
 async function setupDaemon() {
-	const dir = await fs.mkdtemp("/tmp/hubble-sync-");
+	const dir = await fs.mkdtemp(path.join(tmpdir(), "hubble-sync-"));
 	const root = path.join(dir, "notes");
 	const stateDir = path.join(dir, "state");
 	await fs.mkdir(root);
@@ -26,7 +30,7 @@ async function setupDaemon() {
 			execFileSync("cargo", ["build", "--locked", "--target-dir", "target"], {
 				cwd,
 			});
-			return path.join(cwd, "target/debug/hubble");
+			return path.join(cwd, "target/debug", daemonName);
 		},
 	});
 	const { pid } = await client.status();
@@ -48,7 +52,7 @@ async function setupDaemon() {
 syncTest(
 	"native-only mode skips daemon discovery and still watches files",
 	async () => {
-		const dir = await fs.mkdtemp("/tmp/hubble-native-");
+		const dir = await fs.mkdtemp(path.join(tmpdir(), "hubble-native-"));
 		const connect = vi.spyOn(HubbleSync, "connect");
 		const notify = vi.fn();
 		const session = new WorkspaceSession(notify);
@@ -151,7 +155,7 @@ syncTest(
 syncTest(
 	"warns and keeps native watching when an older daemon owns the socket",
 	async () => {
-		const dir = await fs.mkdtemp("/tmp/hubble-sync-");
+		const dir = await fs.mkdtemp(path.join(tmpdir(), "hubble-sync-"));
 		const root = path.join(dir, "notes");
 		await fs.mkdir(root);
 		vi.stubEnv("HUBBLE_SYNC_STATE", dir);
@@ -162,9 +166,13 @@ syncTest(
 				socket.end('{"version":1,"result":{"version":1,"observers":0}}\n');
 			}),
 		);
-		await new Promise<void>((resolve) =>
-			server.listen(path.join(dir, "ss.sock"), resolve),
-		);
+		const endpoint =
+			process.platform === "win32"
+				? `\\\\.\\pipe\\hubble-sync-test-${process.pid}`
+				: path.join(dir, "ss.sock");
+		if (process.platform === "win32")
+			await fs.writeFile(path.join(dir, "ss.pipe"), endpoint);
+		await new Promise<void>((resolve) => server.listen(endpoint, resolve));
 		const notify = vi.fn();
 		const session = new WorkspaceSession(notify);
 		try {
@@ -195,6 +203,7 @@ syncTest(
 syncTest.each(["exit", "incomplete", "alias"])(
 	"continues delivering document edits after %s",
 	async (scenario) => {
+		if (scenario === "alias" && process.platform === "win32") return;
 		const { root, notify, session, stopDaemon, client } = await setupDaemon();
 		const notes = path.join(root, "notes");
 		const file = path.join(notes, "note.md");
@@ -276,6 +285,7 @@ syncTest(
 		});
 		const notes = path.join(root, "target");
 		const alias = path.join(root, "alias");
+		if (process.platform === "win32") return;
 		await fs.mkdir(notes);
 		session.start(root);
 		await vi.waitFor(
