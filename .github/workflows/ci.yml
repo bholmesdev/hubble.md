@@ -59,7 +59,7 @@ jobs:
       - name: Build packages
         run: pnpm --filter "./packages/**" --filter "!@hubble.md/ui" --if-present build
       - name: Run package tests
-        run: pnpm -r --filter '!@hubble.md/desktop' --filter '!@hubble.md/ui' --if-present test
+        run: pnpm -r --filter '!@hubble.md/desktop' --filter '!@hubble.md/ui' --filter '!@hubble-sync/client' --if-present test
 
   ui_tests:
     name: UI tests
@@ -75,13 +75,15 @@ jobs:
         id: shared-inputs
         run: |
           echo "node=$(node --version)" >> "$GITHUB_OUTPUT"
-          echo "hash=$(git ls-tree HEAD -- packages config apps/desktop/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/ci.yml | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "hash=$(git ls-tree HEAD -- packages sync/sdk config apps/desktop/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/ci.yml | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - &restore-shared-build
         name: Restore shared package builds
         id: shared-build
         uses: actions/cache/restore@v4
         with:
-          path: packages/*/dist
+          path: |
+            packages/*/dist
+            sync/sdk/dist
           key: ci-shared-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.shared-inputs.outputs.node }}-${{ steps.shared-inputs.outputs.hash }}
 
       - name: Build dependencies
@@ -113,6 +115,8 @@ jobs:
         env:
           REACT_COMPILER_AUDIT: "1"
         run: pnpm --filter '@hubble.md/desktop^...' --if-present build
+      - name: Build the test daemon before starting parallel test workers
+        run: cargo build --locked --manifest-path sync/Cargo.toml
       - name: Run desktop tests
         run: pnpm --filter @hubble.md/desktop test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
@@ -193,7 +197,9 @@ jobs:
           matrix.shard == 1 && steps.shared-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: packages/*/dist
+          path: |
+            packages/*/dist
+            sync/sdk/dist
           key: ${{ steps.shared-build.outputs.cache-primary-key }}
       - name: Require tldraw license key
         if: env.REQUIRE_TLDRAW_LICENSE == 'true'
@@ -206,6 +212,13 @@ jobs:
           # Fork and Dependabot runs keep the diagram test skip.
           VITE_TLDRAW_LICENSE_KEY: ${{ env.REQUIRE_TLDRAW_LICENSE == 'true' && secrets.TLDRAW_LICENSE_KEY || '' }}
         run: pnpm --filter @hubble.md/desktop exec electron-vite build
+      - name: Check the packaged Linux daemon
+        if: matrix.shard == 1
+        working-directory: apps/desktop
+        run: |
+          pnpm exec electron-builder --linux --dir --publish never -c.electronDist=node_modules/electron/dist
+          cmp out/native/hubble release/linux-unpacked/resources/native/hubble
+          release/linux-unpacked/resources/native/hubble --version
       - name: Run E2E tests
         env:
           ELECTRON_DISABLE_SANDBOX: "1"

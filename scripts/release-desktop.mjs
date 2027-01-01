@@ -16,7 +16,7 @@ function run(command, args, options = {}) {
 		encoding: "utf8",
 		stdio: options.capture ? "pipe" : "inherit",
 	});
-	return typeof output === "string" ? output.trim() : "";
+	return typeof output === "string" ? output.trimEnd() : "";
 }
 
 function fail(message) {
@@ -172,14 +172,51 @@ async function confirmRelease(version) {
 	return /^(y|yes)$/i.test(answer.trim());
 }
 
+// Only update the root package entries, never dependency versions in lockfiles.
+function versionFiles(current, next) {
+	const changes = new Map();
+	for (const path of [
+		desktopPackagePath,
+		"sync/sdk/package.json",
+		"sync/sdk/package-lock.json",
+		"sync/Cargo.toml",
+		"sync/Cargo.lock",
+	]) {
+		const before = readFileSync(path, "utf8");
+		let after;
+		if (path.endsWith(".json")) {
+			const pkg = JSON.parse(before);
+			if (pkg.version !== current)
+				fail(`Expected version ${current} in ${path}`);
+			pkg.version = next;
+			if (path.endsWith("package-lock.json")) {
+				if (pkg.packages[""].version !== current)
+					fail("SDK lockfile is out of date");
+				pkg.packages[""].version = next;
+			}
+			after =
+				JSON.stringify(pkg, null, path === desktopPackagePath ? "\t" : 2) +
+				"\n";
+		} else {
+			const prefix = 'name = "hubble-sync"\nversion = ';
+			after = before.replace(
+				prefix + JSON.stringify(current),
+				prefix + JSON.stringify(next),
+			);
+			if (after === before) fail(`Expected version ${current} in ${path}`);
+		}
+		changes.set(path, { before, after });
+	}
+	return changes;
+}
+
 async function main() {
 	const {
 		version: requestedVersion,
 		dryRun,
 		yes,
 	} = parseArgs(process.argv.slice(2));
-	const packageText = readFileSync(desktopPackagePath, "utf8");
-	const packageJson = JSON.parse(packageText);
+	const packageJson = JSON.parse(readFileSync(desktopPackagePath, "utf8"));
 	const currentVersion = packageJson.version;
 	const version = requestedVersion ?? nextPatch(currentVersion);
 	const currentParts = parseVersion(currentVersion);
@@ -198,52 +235,42 @@ async function main() {
 		),
 	)?.[0];
 
-	console.log(`Desktop ${currentVersion} → ${version}`);
+	const changes = versionFiles(currentVersion, version);
+	changes.set(changelogPath, { before: changelog, after: promotedChangelog });
+	const files = [...changes.keys()];
+	console.log(`Hubble ${currentVersion} → ${version}`);
 	if (dryRun) {
 		console.log(`\n${promotedSection?.trim() ?? ""}`);
 		console.log("\nDry run; no files changed.");
 		return;
 	}
 
-	const nextPackageText = packageText.replace(
-		`"version": "${currentVersion}"`,
-		`"version": "${version}"`,
-	);
-	if (nextPackageText === packageText)
-		fail("Could not update desktop package version");
-
-	writeFileSync(desktopPackagePath, nextPackageText);
-	writeFileSync(changelogPath, promotedChangelog);
-
 	let committed = false;
 	let tagged = false;
 	try {
+		for (const [path, { after }] of changes) writeFileSync(path, after);
 		run("pnpm", ["build:desktop"]);
 		const unexpectedChanges = run("git", ["status", "--porcelain"], {
 			capture: true,
 		})
 			.split("\n")
 			.filter(Boolean)
-			.filter(
-				(line) =>
-					!line.endsWith(` ${desktopPackagePath}`) &&
-					!line.endsWith(` ${changelogPath}`),
-			);
+			.filter((line) => !changes.has(line.slice(3)));
 		if (unexpectedChanges.length) {
 			fail(
 				`Build changed unexpected files; preserved for inspection:\n${unexpectedChanges.join("\n")}`,
 			);
 		}
 		run("git", ["diff", "--check"]);
-		run("git", ["diff", "--", desktopPackagePath, changelogPath]);
+		run("git", ["diff", "--", ...files]);
 
 		if (!yes && !(await confirmRelease(version))) {
 			console.log("Release cancelled.");
 			return;
 		}
 
-		run("git", ["add", desktopPackagePath, changelogPath]);
-		run("git", ["commit", "-m", `release desktop ${version}`]);
+		run("git", ["add", ...files]);
+		run("git", ["commit", "-m", `release Hubble ${version}`]);
 		committed = true;
 		run("git", ["tag", tag]);
 		tagged = true;
@@ -259,16 +286,9 @@ async function main() {
 		throw error;
 	} finally {
 		if (!committed) {
-			writeFileSync(desktopPackagePath, packageText);
-			writeFileSync(changelogPath, changelog);
+			for (const [path, { before }] of changes) writeFileSync(path, before);
 			try {
-				run("git", [
-					"reset",
-					"--quiet",
-					"--",
-					desktopPackagePath,
-					changelogPath,
-				]);
+				run("git", ["reset", "--quiet", "--", ...files]);
 			} catch {
 				// Preserve the original files even if the index cannot be cleaned up.
 			}

@@ -69,6 +69,7 @@
 		"zod": "^4.4.3"
 	},
 	"devDependencies": {
+		"@hubble-sync/client": "workspace:*",
 		"@iconify-json/mingcute": "^1.2.10",
 		"@playwright/test": "^1.63.0",
 		"@svgr/core": "^8.1.0",
@@ -85,6 +86,8 @@
 		"electron-builder": "^26.16.1",
 		"electron-vite": "^5.0.0",
 		"fast-check": "^4.11.0",
+		"node-addon-api": "7.1.1",
+		"node-api-headers": "1.9.0",
 		"shadcn": "^4.1.0",
 		"tailwindcss": "^4.1.18",
 		"typescript": "~5.8.3",
@@ -96,13 +99,15 @@
 	"build": {
 		"appId": "com.benholmes.hubblemd.desktop",
 		"productName": "Hubble",
+		"afterPack": "./scripts/pack-sync.mjs",
 		"directories": {
 			"output": "release"
 		},
 		"icon": "assets/icon.icns",
 		"files": [
 			"out/**",
-			"!out/skills/**"
+			"!out/skills/**",
+			"!out/native/**"
 		],
 		"extraResources": [
 			{
@@ -134,7 +139,9 @@
 					"from": "out/native",
 					"to": "native",
 					"filter": [
-						"Hubble Dictation.app/**"
+						"Hubble Dictation.app/**",
+						"hubble",
+						"local-text.node"
 					]
 				}
 			],

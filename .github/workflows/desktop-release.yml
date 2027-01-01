@@ -1,4 +1,4 @@
-name: Desktop Release
+name: Hubble Release
 
 on:
   push:
@@ -6,8 +6,18 @@ on:
       - "desktop-v*"
   workflow_dispatch:
 
+env:
+  HUBBLE_SYNC_DISABLED: ${{ vars.HUBBLE_SYNC_DISABLED }}
+
 jobs:
+  verify-sync:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/sync.yml
+    permissions:
+      contents: read
+
   prepare-release:
+    needs: verify-sync
     name: Prepare GitHub Release
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -55,7 +65,7 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --latest
           fi
   release-macos:
-    name: Build and publish desktop app (macOS)
+    name: Build and publish desktop and CLI (macOS)
     needs: prepare-release
     if: always() && (github.event_name == 'workflow_dispatch' || needs.prepare-release.result == 'success')
     runs-on: macos-latest
@@ -83,6 +93,9 @@ jobs:
           node-version: 22.13.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install Rust targets for the universal Hubble Sync daemon
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -117,8 +130,16 @@ jobs:
           fi
           pnpm --filter @hubble.md/desktop exec electron-builder --mac --publish always
 
+      - name: Publish bundled Hubble CLI
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash sync/scripts/archive.sh darwin-universal apps/desktop/release/mac*/Hubble.app/Contents/Resources/native/hubble
+          gh release upload "$GITHUB_REF_NAME" hubble-darwin-universal.tar.gz --clobber
+
   release-linux:
-    name: Build and publish desktop app (Linux ${{ matrix.arch }})
+    name: Build and publish desktop and CLI (Linux ${{ matrix.arch }})
     needs: prepare-release
     if: github.event_name == 'push'
     runs-on: ${{ matrix.runner }}
@@ -178,6 +199,13 @@ jobs:
         run: |
           pnpm --filter @hubble.md/desktop... --if-present build
           pnpm --filter @hubble.md/desktop exec electron-builder --linux --${{ matrix.arch }} --publish always
+
+      - name: Publish bundled Hubble CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash sync/scripts/archive.sh linux-${{ matrix.arch }} apps/desktop/release/linux*-unpacked/resources/native/hubble
+          gh release upload "$GITHUB_REF_NAME" hubble-linux-${{ matrix.arch }}.tar.gz --clobber
 
   release-windows:
     name: Build and publish desktop app (Windows ${{ matrix.arch }})

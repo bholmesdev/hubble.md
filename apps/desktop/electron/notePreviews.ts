@@ -1,10 +1,10 @@
-import fs from "node:fs/promises";
 import {
 	hasHtmlExtension,
 	hasMarkdownExtension,
 	isDiagramFile,
 } from "../src/lib/filePath";
 import { type NotePreview, notePreview } from "../src/lib/titleGeneration";
+import { readLocalText } from "./localText";
 
 /** Enough for front matter plus a title and first line in almost every note. */
 const HEAD_BYTES = 4 * 1024;
@@ -41,30 +41,20 @@ export async function readNotePreviews(
 	return previews;
 }
 
-async function readPreview(filePath: string): Promise<NotePreview> {
+async function readPreview(filePath: string): Promise<NotePreview | null> {
 	if (hasHtmlExtension(filePath))
 		return { title: null, description: "HTML App" };
 	if (isDiagramFile(filePath)) return { title: null, description: "Diagram" };
 	if (!hasMarkdownExtension(filePath)) return EMPTY;
-	let head = await readHead(filePath, HEAD_BYTES);
-	if (!head.complete && frontMatterUnclosed(head.text)) {
-		head = await readHead(filePath, LONG_HEAD_BYTES);
+	let head = await readLocalText(filePath, HEAD_BYTES, "head");
+	if (
+		head !== null &&
+		Buffer.byteLength(head) >= HEAD_BYTES &&
+		frontMatterUnclosed(head)
+	) {
+		head = await readLocalText(filePath, LONG_HEAD_BYTES, "head");
 	}
-	return notePreview(head.text);
-}
-
-async function readHead(filePath: string, bytes: number) {
-	const handle = await fs.open(filePath, "r");
-	try {
-		const buffer = Buffer.alloc(bytes);
-		const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
-		return {
-			text: buffer.toString("utf8", 0, bytesRead),
-			complete: bytesRead < bytes,
-		};
-	} finally {
-		await handle.close();
-	}
+	return head === null ? null : notePreview(head);
 }
 
 /** Front matter that opens but doesn't close within `text` hides the body. */

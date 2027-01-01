@@ -1,0 +1,29 @@
+{
+  "name": "@hubble-sync/client",
+  "version": "0.4.1",
+  "description": "Typed local Hubble Sync subscriptions for Node and Electron main processes",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/index.*",
+    "dist/view.*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepack": "npm run build",
+    "test": "cargo build --locked && npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "typescript": "~5.8.3"
+  }
+}

@@ -10,6 +10,8 @@ import type { Plugin } from "vite";
 import { reactCompilerPlugin } from "../../config/react-compiler-audit";
 import { userSkillNames } from "./electron/agentSkills";
 
+import { buildLocalText } from "./scripts/build-local-text";
+
 const devPort = Number(process.env.PORT ?? 1420);
 
 /**
@@ -31,6 +33,25 @@ function bundleUserSkills(): Plugin {
 					recursive: true,
 				});
 			}
+		},
+	};
+}
+
+function bundleSync(): Plugin {
+	return {
+		name: "hubble:sync",
+		closeBundle() {
+			if (process.platform !== "darwin" && process.platform !== "linux") return;
+			const root = fileURLToPath(new URL(".", import.meta.url));
+			execFileSync(
+				process.execPath,
+				[
+					path.resolve(root, "../../sync/scripts/native.mjs"),
+					path.resolve(root, "out/native/hubble"),
+					...(process.env.NODE_ENV === "production" ? ["--release"] : []),
+				],
+				{ stdio: "inherit" },
+			);
 		},
 	};
 }
@@ -96,11 +117,24 @@ function bundleDictation(): Plugin {
 
 export default defineConfig({
 	main: {
+		// A disabled release must stay on native watchers even on GUI launches
+		// that do not inherit the build machine's environment.
+		define:
+			process.env.HUBBLE_SYNC_DISABLED === "1"
+				? { "process.env.HUBBLE_SYNC_DISABLED": JSON.stringify("1") }
+				: {},
 		plugins: [
 			externalizeDepsPlugin({
 				exclude: ["@hubble.md/runtime", "@tailwindcss/browser", "alpinejs"],
 			}),
 			bundleUserSkills(),
+			bundleSync(),
+			{
+				name: "hubble:local-text",
+				closeBundle() {
+					buildLocalText(fileURLToPath(new URL(".", import.meta.url)));
+				},
+			},
 			bundleDictation(),
 		],
 		build: {

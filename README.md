@@ -32,7 +32,10 @@ Want to build Hubble directly? First, install the prerequisites:
 
 - [Node.js](https://nodejs.org/en/download)
 - [pnpm](https://pnpm.io/installation)
-- macOS desktop builds: Xcode Command Line Tools via `xcode-select --install`
+- On macOS, install Xcode Command Line Tools with `xcode-select --install` and [stable Rust](https://rustup.rs/). Desktop development and integration tests compile Hubble Sync for your Mac. For `pnpm build:desktop` and packaging, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+- On Linux x64 and arm64, install [stable Rust](https://rustup.rs/) and a C compiler for bundled SQLite (for example, `build-essential` on Ubuntu). Use a glibc system.
+
+Windows desktop builds use native file watching and need no Rust toolchain. The full workspace test suite (`pnpm test`) includes the [SDK integration tests](./sync/sdk/README.md), which build the daemon and require Rust and a C compiler on macOS or Linux.
 
 Then from the repo root:
 
@@ -49,10 +52,13 @@ This creates a production desktop bundle under `apps/desktop/release/`. For the 
 
 ## Repository structure
 
+[Hubble Sync](./sync/README.md) powers local folder observation. Hubble Desktop bundles the `hubble` CLI on macOS and Linux. The same [release](https://github.com/bholmesdev/hubble.md/releases) includes standalone CLI downloads for headless use. The [TypeScript SDK](./sync/sdk/README.md) lets other apps subscribe to changes.
+
 This repo is a pnpm workspace:
 
 ```text
 .
+├── sync         # Hubble CLI, Sync engine, SDK and TLA+ models
 ├── apps
 │   ├── desktop  # Electron desktop app (the main Hubble app)
 │   ├── web      # Astro landing page (hubble.md homepage)

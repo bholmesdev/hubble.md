@@ -1,0 +1,59 @@
+name: Hubble Sync
+
+on:
+  workflow_call:
+  pull_request:
+    paths: ["sync/**", ".github/workflows/sync.yml"]
+  push:
+    branches: [main]
+    paths: ["sync/**", ".github/workflows/sync.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: sync
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: cargo test --locked
+      - run: ./check --rust
+
+  sdk:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm --prefix sdk ci
+      - run: npm --prefix sdk test
+      - name: Verify standalone CLI archive and SDK version
+        working-directory: .
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+            target=darwin-universal
+          else
+            target="linux-$(node -p 'process.arch')"
+          fi
+          bin="$RUNNER_TEMP/native/hubble"
+          node sync/scripts/native.mjs "$bin" --release
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          GITHUB_REF_NAME="desktop-v$version" bash sync/scripts/archive.sh "$target" "$bin"
+          mkdir "$RUNNER_TEMP/extracted"
+          tar -xzf "hubble-$target.tar.gz" -C "$RUNNER_TEMP/extracted"
+          cmp "$bin" "$RUNNER_TEMP/extracted/hubble"
+          "$RUNNER_TEMP/extracted/hubble" --version

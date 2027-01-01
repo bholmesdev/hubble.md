@@ -9,9 +9,13 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
+- On macOS and Linux, Hubble shares file watching with Hubble Sync and stops watching when the last listener leaves. The new `hubble` CLI lets you follow changes from a terminal. [#402](https://github.com/bholmesdev/hubble.md/pull/402)
+
 ### Changed
 
 ### Fixed
+
+- Restore a replaced workspace and resume watching it without losing file history. Quitting Hubble stops its idle helper. [#402](https://github.com/bholmesdev/hubble.md/pull/402)
 
 ## [0.4.1] - 2026-12-06
 

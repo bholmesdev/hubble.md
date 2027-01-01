@@ -5,7 +5,13 @@ import icons from "unplugin-icons/vite";
 import { defineConfig } from "vite";
 import { reactCompilerPlugin } from "../../config/react-compiler-audit";
 
+import { buildLocalText } from "./scripts/build-local-text";
+
 const devPort = Number(process.env.PORT ?? 1420);
+
+// Tests also exercise the native reader in a clean checkout.
+if (process.env.VITEST)
+	buildLocalText(fileURLToPath(new URL(".", import.meta.url)));
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({

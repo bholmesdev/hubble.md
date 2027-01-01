@@ -30,6 +30,11 @@ export type DirectoryListing = {
 };
 
 export type WorkspaceWatchEvent =
+	| {
+			kind: "warning";
+			reason: "incomplete" | "unavailable" | "mismatch" | "fallback";
+	  }
+	| { kind: "recovered" }
 	| { kind: "paths"; paths: string[] }
 	| { kind: "refresh" };
 
@@ -229,6 +234,7 @@ export type DesktopApi = {
 		defaultPath?: string;
 	}): Promise<string | null>;
 	startWorkspaceWatcher(path: string): Promise<number | null>;
+	resumeWorkspaceWatcher(generation: number): Promise<boolean>;
 	stopWorkspaceWatcher(generation: number): Promise<void>;
 	sidebarDeltaForPath(
 		workspacePath: string,
